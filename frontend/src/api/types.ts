@@ -93,10 +93,18 @@ export type ApiErrorCode =
   | 'RESERVATION_EXPIRED'
   | 'INTERNAL_ERROR'
 
+/** `details` of a 409 INSUFFICIENT_AVAILABILITY. */
 export interface AvailabilityDetails {
   available: number
   requested: number
 }
+
+/** `details` of a 409 RESERVATION_ALREADY_CONFIRMED: the existing order, for a retried confirm. */
+export interface AlreadyConfirmedDetails {
+  order: OrderDto
+}
+
+export type ApiErrorDetails = AvailabilityDetails | AlreadyConfirmedDetails
 
 export interface ApiError {
   error: {
@@ -104,7 +112,7 @@ export interface ApiError {
     message: string
     /** Present on VALIDATION_ERROR: one message per invalid field. */
     fields?: Record<string, string>
-    /** Present on INSUFFICIENT_AVAILABILITY. */
-    details?: AvailabilityDetails
+    /** Present on INSUFFICIENT_AVAILABILITY and RESERVATION_ALREADY_CONFIRMED. */
+    details?: ApiErrorDetails
   }
 }

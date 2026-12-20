@@ -201,6 +201,7 @@ describe('ReservationPage', () => {
           409,
           'RESERVATION_ALREADY_CONFIRMED',
           'Reservation already confirmed',
+          { details: { order: buildOrder(confirmedReservation) } },
         )
       }),
     )

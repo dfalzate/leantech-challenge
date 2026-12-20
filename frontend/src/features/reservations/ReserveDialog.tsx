@@ -42,7 +42,7 @@ function isFormField(field: string): field is keyof ReservationFormValues {
 }
 
 function conflictMessage(error: ApiErrorInfo): string {
-  if (error.code === 'INSUFFICIENT_AVAILABILITY' && error.details) {
+  if (error.details && 'available' in error.details) {
     const { available, requested } = error.details
     return `Not enough tickets: only ${available} left, you asked for ${requested}.`
   }

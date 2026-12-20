@@ -1,6 +1,6 @@
 import type { SerializedError } from '@reduxjs/toolkit'
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query'
-import type { ApiError, ApiErrorCode, AvailabilityDetails } from './types.ts'
+import type { ApiError, ApiErrorCode, ApiErrorDetails } from './types.ts'
 
 export interface ApiErrorInfo {
   /** HTTP status, or null when the request never got a response. */
@@ -8,7 +8,7 @@ export interface ApiErrorInfo {
   code: ApiErrorCode | null
   message: string
   fields?: Record<string, string>
-  details?: AvailabilityDetails
+  details?: ApiErrorDetails
 }
 
 const NETWORK_ERROR_MESSAGE =
