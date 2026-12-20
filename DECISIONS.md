@@ -376,8 +376,9 @@ broken bundle fails the image build instead of reaching the browser. The base UR
   configuration file and process for a proof of concept.
 
 **Risks / limitations:** `vite preview` is not meant to be a production server; production would
-serve the static files from nginx or a CDN with the same `/api` reverse proxy. `docker-compose.yml`
-has no backend service yet, so the frontend service does not declare a dependency on it.
+serve the static files from nginx or a CDN with the same `/api` reverse proxy. In Compose the
+frontend waits for the backend's healthcheck; if the backend restarts later, the proxy returns
+errors until it is back, and the UI shows its error state with Retry.
 
 ## 18. Frontend tests: real store, mocked network
 
@@ -397,3 +398,26 @@ data layer is broken.
 **Risks / limitations:** The MSW handlers follow the API contract by hand. If the backend changes a
 response shape, the frontend tests keep passing; only an end-to-end test against the real backend
 would catch it, and there isn't one.
+
+## 19. Running with Docker Compose
+
+**Decision:** `docker compose up` runs PostgreSQL, MongoDB, a one-shot `migrate` service (pending
+migrations, then the idempotent seed), the API and the frontend. The API starts only after
+`migrate` exits successfully and MongoDB is healthy; its own healthcheck calls `GET /health`. The
+backend image is multi-stage and runs compiled JavaScript as a non-root user. Redis, present in an
+early compose file, was removed.
+
+**Why:** A clean machine gets a migrated, seeded system with one command, and the API never runs
+against a missing schema (it would refuse to start anyway, see #7). Migrating in a separate one-shot
+container means several API replicas never race to migrate. `/health` only reports that the process
+answers: the server already refuses to start without its databases, and a MongoDB outage shouldn't
+mark the API down when reserve, cancel and the listings only need PostgreSQL. Nothing needed Redis:
+availability can't live in a cache without reopening the oversell problem (#3, #10).
+
+**Alternatives considered:** Running migrations when the API boots — simpler, but every replica
+would try at once. Seeding from an init script mounted into PostgreSQL — runs only on an empty
+volume and bypasses the migrations.
+
+**Risks / limitations:** Verified from scratch with fresh volumes: the stack comes up healthy and a
+reserve → confirm → order round trip works inside it. Credentials are development defaults
+overridable through environment variables; production would use a secrets store.
