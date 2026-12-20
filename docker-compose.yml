@@ -29,15 +29,38 @@ services:
       timeout: 5s
       retries: 10
 
-  redis:
-    image: redis:8-alpine
+  # One-shot: applies pending migrations and the idempotent seed, then exits. The API starts only
+  # after it succeeds, so it never runs against an unmigrated schema.
+  migrate:
+    build: ./backend
+    command: ['npm', 'run', 'db:deploy']
+    environment: &backend-env
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-tickets}:${POSTGRES_PASSWORD:-tickets}@postgres:5432/${POSTGRES_DB:-tickets}
+      MONGO_URL: mongodb://mongo:27017/tickets
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  backend:
+    build: ./backend
+    environment:
+      <<: *backend-env
+      PORT: 3000
     ports:
-      - '${REDIS_PORT:-6380}:6379'
+      - '${BACKEND_PORT:-3000}:3000'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mongo:
+        condition: service_healthy
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:3000/health']
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
   frontend:
     build: ./frontend
@@ -46,6 +69,9 @@ services:
     environment:
       # vite preview forwards /api/* here (see frontend/vite.config.ts).
       API_PROXY_TARGET: ${API_PROXY_TARGET:-http://backend:3000}
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   postgres-data:
