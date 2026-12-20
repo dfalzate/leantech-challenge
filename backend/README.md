@@ -1,0 +1,89 @@
+# Ticket Reservation — Backend
+
+Node.js + Express + TypeScript. Requires Node 26.15.1 (`nvm use`).
+
+TypeORM entities use decorators, which Node's built-in type stripping can't run, so the code is
+always compiled with `tsc` (rewriting `.ts` imports to `.js`). Vitest compiles decorators itself
+(oxc, configured in `vitest.config.ts`).
+
+## Local setup
+
+1. Start the databases from the repository root: `docker compose up -d` (PostgreSQL on 5433,
+   MongoDB on 27017 by default).
+2. Copy `.env.example` to `.env`. `DATABASE_URL` and `MONGO_URL` are required.
+3. `npm run db:setup` builds, applies migrations and seeds the events. Safe to run again.
+4. `npm run dev`. The API refuses to start while migrations are pending.
+
+| Command                                               | What it does                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------- |
+| `npm run dev`                                         | `tsc --watch` + API on http://localhost:3000, restarted on rebuilds |
+| `npm run build` / `npm start`                         | Compile to `dist/` and run it                                       |
+| `npm run db:setup`                                    | Build + `migration:run` + `seed`                                    |
+| `npm run migration:run` / `migration:revert`          | Apply / undo migrations (needs a build)                             |
+| `npm run migration:generate -- src/migrations/<Name>` | Diff entities against the database into a new migration             |
+| `npm run seed`                                        | Insert the assessment events; existing rows are skipped             |
+| `npm test`                                            | Unit + integration tests (needs Docker running)                     |
+| `npx vitest run --project unit`                       | Unit tests only, no Docker                                          |
+| `npm run typecheck`                                   | TypeScript only                                                     |
+| `npm run lint`                                        | oxlint                                                              |
+| `npm run format`                                      | Prettier                                                            |
+
+The schema is owned by migrations in `src/migrations` (`synchronize` is off). After changing an
+entity, generate a migration, review its SQL, and add the class to `src/migrations/index.ts`.
+
+## Tests
+
+- **Unit** (`test/**/*.test.ts`): no external services.
+- **Integration** (`test/**/*.int.test.ts`): `test/global-setup.ts` starts disposable PostgreSQL 18
+  and MongoDB 8 containers with Testcontainers once per run and applies the migrations. Files run
+  one at a time against them; `useTestDatabases()` (`test/helpers/databases.ts`) reseeds
+  PostgreSQL and empties `orders` before every test. They don't touch the docker-compose databases.
+
+`test/` mirrors `src/`: every controller, service, model, entity and utility has a test file at the
+same path. Controllers are tested over HTTP through the real app and databases (they only parse,
+call the service and respond, so a mocked service would test nothing); services are called
+directly and checked for the typed errors the error handler relies on.
+
+| Source (`src/`)                                               | Test (`test/`)                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `modules/events/controllers/events.controller.ts`             | `…/events/controllers/events.controller.int.test.ts`               |
+| `modules/events/services/events.service.ts`                   | `…/events/services/events.service.int.test.ts`                     |
+| `modules/reservations/controllers/reservations.controller.ts` | `…/reservations/controllers/reservations.controller.int.test.ts`   |
+| `modules/reservations/services/reservations.service.ts`       | `…/reservations/services/reservations.service.int.test.ts`         |
+| `modules/reservations/services/availability.ts`               | `…/reservations/services/availability.int.test.ts`                 |
+| `modules/reservations/services/order-reconciler.ts`           | `…/reservations/services/order-reconciler.int.test.ts`             |
+| `modules/reservations/dtos/create-reservation.dto.ts`         | `…/reservations/dtos/create-reservation.dto.test.ts`               |
+| `modules/reservations/dtos/reservation-id.dto.ts`             | `…/reservations/dtos/reservation-id.dto.test.ts`                   |
+| `modules/reservations/entities/reservation.entity.ts`         | `…/reservations/entities/reservation.entity.int.test.ts`           |
+| `modules/orders/services/orders.service.ts`                   | `…/orders/services/orders.service.int.test.ts`                     |
+| `modules/orders/models/order.model.ts`                        | `…/orders/models/order.model.int.test.ts`                          |
+| `shared/http/error-handler.ts`, `app-error.ts`, `parse-id.ts` | `shared/http/*.test.ts`                                            |
+| `shared/db/data-source.ts`, `mongo.ts`                        | `shared/db/*.int.test.ts` (migrations: revert, re-apply, no drift) |
+| `config/env.ts`, `seed/*`, `app.ts`                           | `config/env.test.ts`, `seed/*.test.ts`, `app.test.ts`              |
+
+`…` is `modules`. Not tested on their own: routers (one line per route, exercised by every
+controller test), DTO files that only declare types, the event and ticket-tier entities (covered by
+the migration drift test and every query), and `server.ts` (startup wiring, checked by hand).
+
+### Required scenarios
+
+Each scenario from the assessment and the test that proves it (`R` =
+`modules/reservations/controllers/reservations.controller.int.test.ts`, `E` =
+`modules/events/controllers/events.controller.int.test.ts`):
+
+| #   | Scenario                                                    | Test                                                                                                                                 |
+| --- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | Creating a reservation decreases tier availability          | `E` › decreases when a reservation is created                                                                                        |
+| 2   | Cannot reserve more tickets than currently available        | `R` › returns 409 with current availability and the requested quantity; never oversells when many requests race for the last tickets |
+| 3   | Confirming a reservation creates a permanent order          | `R` › confirms a hold, returns the order and writes it to MongoDB                                                                    |
+| 4   | Confirming an expired reservation returns 410               | `R` › returns 410 for an expired hold and leaves it unconfirmed                                                                      |
+| 5   | Confirming an already-confirmed reservation returns 409     | `R` › returns 409 with the existing order when confirmed again                                                                       |
+| 6   | Cancelling a reservation releases tickets                   | `R` › cancels a hold, keeps the row and releases its tickets; `E` › comes back when the hold is cancelled                            |
+| 7   | Cancelling an already-confirmed reservation returns 409     | `R` › returns 409 for a confirmed reservation and keeps the sale                                                                     |
+| 8   | Availability accounts for confirmed orders and active holds | `E` › subtracts confirmed sales and active holds, and nothing else                                                                   |
+| 9   | Validation errors return 400 with field-level messages      | `R` › returns 400 with a message for every invalid field                                                                             |
+| 10  | Non-existent event or tier returns an appropriate error     | `R` › returns 404 EVENT_NOT_FOUND / TIER_NOT_FOUND (unknown tier, tier of another event); `E` › returns 404 for event id             |
+
+Beyond the list: concurrent confirms, confirm racing cancel, a crash or MongoDB failure between the
+two writes, the order reconciler, the expiry boundary, and the database constraints. Each race test
+was checked to fail with its guard removed.
