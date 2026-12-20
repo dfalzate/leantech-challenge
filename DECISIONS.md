@@ -426,5 +426,10 @@ would try at once. Seeding from an init script mounted into PostgreSQL — runs 
 volume and bypasses the migrations.
 
 **Risks / limitations:** Verified from scratch with fresh volumes: the stack comes up healthy and a
-reserve → confirm → order round trip works inside it. Credentials are development defaults
-overridable through environment variables; production would use a secrets store.
+reserve → confirm → order round trip works inside it. Also tested against the running stack:
+killing the API mid-confirm on either side of the PostgreSQL commit, and stopping MongoDB, ends with
+one order per sale. If PostgreSQL goes down while the API runs, requests fail fast with a generic
+500 rather than a 503, and `/health` still answers 200; a readiness check on PostgreSQL would let an
+orchestrator stop routing traffic. When PostgreSQL is down at startup, the API exits and the restart
+policy retries until it is back. Credentials are development defaults overridable through
+environment variables; production would use a secrets store.
