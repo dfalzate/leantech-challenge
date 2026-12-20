@@ -1,0 +1,10 @@
+node_modules
+dist
+test
+coverage
+.env
+.env.*
+*.tsbuildinfo
+*.log
+vitest.config.ts
+.DS_Store
