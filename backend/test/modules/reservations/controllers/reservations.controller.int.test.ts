@@ -190,6 +190,16 @@ describe('reservations controller', () => {
           eventId: 'Event id must be a valid UUID',
         })
       })
+
+      it('rejects a NUL byte in the name with 400 instead of failing in PostgreSQL', async () => {
+        const res = await reserve({ customerName: 'Ada\u0000' })
+
+        expect(res.status).toBe(400)
+        expect(res.body.error.fields).toEqual({
+          customerName: 'Name must not contain control characters',
+        })
+        expect(await heldQuantity(VIP_TIER_ID)).toBe(0)
+      })
     })
   })
 

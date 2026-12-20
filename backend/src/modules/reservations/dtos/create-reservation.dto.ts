@@ -12,7 +12,10 @@ export const createReservationSchema = z.object({
     .string({ error: 'Name is required' })
     .trim()
     .min(1, { error: 'Name is required' })
-    .max(200, { error: 'Name must be at most 200 characters' }),
+    .max(200, { error: 'Name must be at most 200 characters' })
+    // Control characters (NUL above all: PostgreSQL text rejects 0x00) would otherwise reach the
+    // database and come back as a 500.
+    .regex(/^\P{Cc}*$/u, { error: 'Name must not contain control characters' }),
   customerEmail: z
     .string({ error: 'Email is required' })
     .trim()

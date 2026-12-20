@@ -82,6 +82,31 @@ describe('createReservationSchema', () => {
     })
   })
 
+  it.each(['Ada\u0000', 'Ada\nLovelace', 'Ada\u007f', 'Ada\u0085'])(
+    'rejects a name with control characters: %j',
+    (customerName) => {
+      expect(fieldErrors({ ...valid, customerName })).toEqual({
+        customerName: 'Name must not contain control characters',
+      })
+    },
+  )
+
+  it('keeps non-Latin names, emoji and inner spaces', () => {
+    const customerName = 'Zoë 李小龍 Ñandú ☃'
+
+    expect(
+      createReservationSchema.parse({ ...valid, customerName }),
+    ).toMatchObject({ customerName })
+  })
+
+  it('rejects an email with a NUL byte', () => {
+    expect(
+      fieldErrors({ ...valid, customerEmail: 'ada\u0000@example.com' }),
+    ).toEqual({
+      customerEmail: 'Email must be a valid email address',
+    })
+  })
+
   it('rejects malformed ids', () => {
     expect(fieldErrors({ ...valid, eventId: 'not-a-uuid', tierId: 7 })).toEqual(
       {
