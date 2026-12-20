@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { makeReservationSchema } from '#src/features/reservations/reservationSchema.ts'
+import {
+  EMAIL_MAX_LENGTH,
+  makeReservationSchema,
+  NAME_MAX_LENGTH,
+} from '#src/features/reservations/reservationSchema.ts'
 
 const valid = {
   quantity: 2,
@@ -45,6 +49,38 @@ describe('makeReservationSchema', () => {
       customerEmail: 'Enter a valid email',
     })
   })
+
+  it('caps the name and email at the backend limits, after trimming', () => {
+    const emailOfLength = (length: number) =>
+      `${'a'.repeat(length - '@example.com'.length)}@example.com`
+
+    expect(
+      messages({
+        ...valid,
+        customerName: ` ${'a'.repeat(NAME_MAX_LENGTH)} `,
+        customerEmail: emailOfLength(EMAIL_MAX_LENGTH),
+      }),
+    ).toEqual({})
+    expect(
+      messages({
+        ...valid,
+        customerName: 'a'.repeat(NAME_MAX_LENGTH + 1),
+        customerEmail: emailOfLength(EMAIL_MAX_LENGTH + 1),
+      }),
+    ).toEqual({
+      customerName: 'Name must be at most 200 characters',
+      customerEmail: 'Email must be at most 254 characters',
+    })
+  })
+
+  it.each([['Ana\u0000Pérez'], ['Ana\nPérez'], ['Ana\tPérez']])(
+    'rejects control characters in the name (%j)',
+    (customerName) => {
+      expect(messages({ ...valid, customerName })).toEqual({
+        customerName: 'Name must not contain control characters',
+      })
+    },
+  )
 
   it.each([
     [0, 'Quantity must be at least 1'],

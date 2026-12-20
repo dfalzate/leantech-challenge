@@ -304,11 +304,12 @@ says, and could contradict it after the refetch.
 
 **Decision:** The reserve dialog validates with React Hook Form and a Zod schema built from the
 tier's current availability (`makeReservationSchema(available)`): quantity is a whole number between
-1 and what's available, name is required, email is required and valid. The form's field names
-match the request body, so a 400 `VALIDATION_ERROR` puts each server message under its field. A 409
-shows "only N left, you asked for M" from the error's `details` and keeps the dialog open; because
-the event refetches (#12) and the dialog reads the tier from the latest data, the quantity cap
-updates at once (covered by a test).
+1 and what's available, name is required, email is required and valid. The backend DTO's length
+limits (name 200 characters, email 254) and its rule against control characters in the name are
+mirrored. The form's field names match the request body, so a 400 `VALIDATION_ERROR` puts each
+server message under its field. A 409 shows "only N left, you asked for M" from the error's
+`details` and keeps the dialog open; because the event refetches (#12) and the dialog reads the tier
+from the latest data, the quantity cap updates at once (covered by a test).
 
 **Why:** Fast feedback without a round trip, while the backend stays the only judge: it re-validates
 everything, and the tests show a message only the server knows landing under its field. Zod keeps

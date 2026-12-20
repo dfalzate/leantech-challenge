@@ -76,11 +76,11 @@ a countdown and Confirm Order / Cancel.
 - **Components never call `fetch`:** every request goes through RTK Query, which caches responses
   and refetches what a mutation changes. A reservation, a 409 or a cancellation refreshes the event
   availability; a confirm refreshes the reservation (DECISIONS #12).
-- **The server decides:** the form checks required fields, the email format and the quantity
-  against the availability on screen, only to give quick feedback. The UI acts on the API's status
-  and error `code`, never on its own guess: a 409 shows the current availability and refreshes it,
-  and a 410 or an "already confirmed" 409 on confirm shows the reservation's real state instead of
-  an error (DECISIONS #13, #14).
+- **The server decides:** the form checks required fields, the email format, the backend's length
+  limits and the quantity against the availability on screen, only to give quick feedback. The UI
+  acts on the API's status and error `code`, never on its own guess: a 409 shows the current
+  availability and refreshes it, and a 410 or an "already confirmed" 409 on confirm shows the
+  reservation's real state instead of an error (DECISIONS #13, #14).
 - **A live countdown:** when it reaches zero the page shows the hold as expired, hides Confirm and
   fetches the reservation again. A confirm sent just before still gets the server's answer: 410
   moves the page to the same expired view (DECISIONS #15).
