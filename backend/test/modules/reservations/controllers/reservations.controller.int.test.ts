@@ -88,6 +88,22 @@ describe('reservations controller', () => {
 
         expect(res.status).toBe(409)
         expect(res.body.error.details).toEqual({ available: 1, requested: 2 })
+        expect(res.body.error.message).toBe(
+          'Only 1 ticket available for Test tier 5',
+        )
+      })
+
+      it('says so when nothing is left', async () => {
+        const tierId = await createTier(5)
+        await insertRow(tierId, 5, 'active-hold')
+
+        const res = await reserve({ tierId, quantity: 1 })
+
+        expect(res.status).toBe(409)
+        expect(res.body.error.message).toBe(
+          'No tickets available for Test tier 5',
+        )
+        expect(res.body.error.details).toEqual({ available: 0, requested: 1 })
       })
 
       it('does not count expired holds or cancelled reservations', async () => {

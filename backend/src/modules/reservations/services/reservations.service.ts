@@ -55,7 +55,9 @@ export async function createReservation(
     if (input.quantity > available) {
       throw new ConflictError(
         'INSUFFICIENT_AVAILABILITY',
-        `Only ${available} tickets available for ${tier.name}`,
+        available === 0
+          ? `No tickets available for ${tier.name}`
+          : `Only ${available} ${available === 1 ? 'ticket' : 'tickets'} available for ${tier.name}`,
         { available, requested: input.quantity },
       )
     }
