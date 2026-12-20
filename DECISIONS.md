@@ -1,0 +1,399 @@
+# Technical Decisions
+
+## 1. PostgreSQL owns inventory, MongoDB stores orders
+
+**Decision:** PostgreSQL holds `events`, `ticket_tiers` and `reservations`. A reservation in
+`CONFIRMED` status is the sale. MongoDB holds `orders` as immutable purchase documents (a snapshot of
+event, tier, unit price, total and customer), keyed by an order id generated in PostgreSQL and unique
+on `reservationId`.
+
+**Why:** Never overselling means checking and writing capacity, active holds and confirmed quantities
+in one atomic step, which only a single transactional store can do, so availability is computed from
+PostgreSQL alone. An order is written once, read by id and document-shaped. Availability never reads
+it, so a late or retried write can neither oversell nor lose a sale.
+
+**Alternatives considered:**
+
+- Events in MongoDB, everything else in PostgreSQL: no cross-database write, but `GET /events` needs
+  an application-level join, the tier → event foreign key is lost, and MongoDB would hold four
+  fixed-shape documents with no real benefit.
+- Reservations in MongoDB with a TTL index: the TTL monitor runs about every 60 s, so expired holds
+  keep counting; deleting them makes an expired reservation indistinguishable from a missing one
+  (410 vs 404); and the availability check would span two databases.
+
+**Risks / limitations:** "Confirmed" lives in two places. PostgreSQL is written first and is
+authoritative. If the process dies before the MongoDB write, the order document is missing until a
+retried confirm or the reconciler writes it, normally within a minute (see #4).
+
+## 2. Reservation state machine and expiry
+
+**Decision:** Stored statuses are `HELD`, `CONFIRMED` and `CANCELLED`. Expiry is derived, never
+written: a hold is active iff `status = 'HELD' AND expires_at > now()`, evaluated by PostgreSQL's
+clock inside the same statement that reads or changes the row. `EXPIRED` is a read-time status for
+a `HELD` row past `expires_at`, returned by `GET /reservations/:id` (#11). Every transition
+is a conditional `UPDATE`, so only an active hold can move.
+
+| Request \ state | Active hold | Expired hold | `CONFIRMED`          | `CANCELLED`      | Missing |
+| --------------- | ----------- | ------------ | -------------------- | ---------------- | ------- |
+| Confirm         | 200 + order | 410          | 409 + existing order | 409              | 404     |
+| Cancel          | 200         | 409          | 409                  | 200 (idempotent) | 404     |
+
+**Why:** No lag window: an expired hold stops counting toward availability, and can no longer be
+confirmed, at the exact instant it expires, on every API instance. One boundary rule (`>`) is used
+everywhere. Cancel is a soft delete (the row is kept), so a cancelled reservation stays
+distinguishable from a missing one.
+
+**Responses the spec leaves open:** cancelling a `CANCELLED` reservation returns 200, so a retried
+DELETE gets the same answer; confirming a `CANCELLED` one returns 409 `RESERVATION_CANCELLED`.
+
+**Alternatives considered:** A sweeper that writes `EXPIRED` — the status would only be correct
+after its next run, so it can't be the source of truth; as a cleanup job it adds a process with no
+correctness benefit. 409 on a repeated cancel — punishes a legitimate retry.
+
+**Risks / limitations:** Expired holds stay `HELD` in storage and in the partial index
+`ix_reservations_tier_counted`; at this scale that costs nothing, in production an archival job
+would trim them. Reservations for events that already took place are allowed: the spec doesn't
+forbid them and its seed dates are in the past; production would reject them.
+
+## 3. Preventing overselling
+
+**Decision:** `POST /reservations` runs one transaction: lock the tier row
+(`SELECT … FOR UPDATE`, filtered by the event so a tier can't be booked under another event), sum
+confirmed sales plus active holds for that tier, then insert the hold with the tier's current price
+or return 409 with `available` and `requested`.
+
+**Why:** Reservations on the same tier serialize on one row lock, so the check and the insert act as
+one step; different tiers don't block each other. This relies on READ COMMITTED (PostgreSQL's
+default): the sum is a new statement, read after the lock is granted, so it sees every hold the
+previous lock holder committed. Under REPEATABLE READ the snapshot could predate the wait and the
+check could oversell.
+
+**Alternatives considered:** A `remaining` counter on the tier, decremented by a guarded UPDATE —
+expired holds would have to give tickets back, which needs a job, and a lagging job shows tickets as
+taken when they aren't. SERIALIZABLE with retries — correct, but adds retry logic for no gain at
+this scale.
+
+**Risks / limitations:** All reservations for one tier queue behind one lock: fine here, a hot spot
+under very high traffic. Verified by tests that fire 25 concurrent requests at a 5-seat tier
+(exactly 5 succeed) and mixed quantities at a 7-seat tier; both fail when the lock is removed. The
+price is copied onto the reservation, so a confirm never charges a different price.
+
+## 4. Confirm across PostgreSQL and MongoDB
+
+**Decision:** Confirm writes PostgreSQL first, then MongoDB:
+
+1. One guarded `UPDATE` (`status = 'HELD' AND expires_at > now()`) sets `CONFIRMED`, a new
+   `order_id` and `confirmed_at`. This statement is the sale.
+2. Insert the order document with `_id = order_id`. A duplicate-key error on `_id` means it was
+   already written.
+3. Set `order_synced_at`.
+
+If the `UPDATE` matches no row, a read explains why (404, 410 or 409). A 409 for an already
+confirmed reservation runs steps 2–3 again and returns the existing order in `details.order`.
+
+**Why:** There is no transaction across the two databases, so the write order decides what a crash
+leaves behind. Writing PostgreSQL first means a crash can only leave a sale without its order
+document, never an order without a sale, and the sale already counts against availability. The
+order id is fixed in step 1, so any number of retries write exactly one order. A client that lost
+the first response gets its order back with the 409 that the spec requires.
+
+**Failure scenarios:**
+
+- Process dies after step 1: the reservation is `CONFIRMED` with `order_synced_at IS NULL`. The
+  next confirm attempt, or the reconciler, writes the order with `confirmedAt` taken from
+  PostgreSQL (the sale time, not the repair time). Covered by tests.
+- MongoDB rejects the write after step 1: the client gets a 500, the sale stands, and a retry or
+  the reconciler completes it. Covered by tests that make the real insert fail.
+- Two confirms at once: the second waits on the row lock, re-checks the `WHERE`, matches nothing
+  and returns 409 with the same order. Ten concurrent confirms produce one 200 and one document.
+- Confirm racing cancel: exactly one wins; the loser gets 409, and an order exists iff the
+  reservation is `CONFIRMED`. Covered by a 15-round race test.
+
+**Alternatives considered:** MongoDB first — a crash would leave an order for a reservation that
+then expires or is cancelled: an order without a sale. Undoing step 1 in a `catch` when MongoDB
+fails — the undo can fail too, and it would release tickets that were sold.
+
+**Reconciliation:** a timer inside the API re-runs steps 2–3 for sales with
+`order_synced_at IS NULL` that were confirmed more than 30 seconds ago, in batches of 100, every 30
+seconds. Each run is scheduled when the previous one ends, so runs never overlap; a sale that fails
+is logged and retried on the next run without blocking the others. Shutdown waits for a run in
+progress before closing the databases. `npm run reconcile` runs it once, for manual use or an
+external scheduler.
+
+**Why the timer lives in the API:** nothing else to deploy, and 30-second runs need no cron (whose
+resolution is one minute). Racing a retried confirm, or another API instance, is safe because the
+order id is fixed and the write is idempotent; the 30-second grace only avoids duplicate work.
+
+**Risks / limitations:** With several API instances every one of them reconciles; still correct,
+but duplicate work. Production would claim rows with `FOR UPDATE SKIP LOCKED` or run the loop in a
+single worker. A 500 for a sale that did happen is honest but can confuse a client; a retry returns
+409 with the order.
+
+## 5. Invariants enforced by the database
+
+**Decision:** CHECK constraints on `reservations`: `status IN ('HELD', 'CONFIRMED', 'CANCELLED')`;
+`(status = 'CONFIRMED') = (order_id IS NOT NULL AND confirmed_at IS NOT NULL)`; `order_synced_at`
+only on a confirmed row; positive quantity, non-negative price. `order_id` is unique.
+
+**Why:** A bug in the service layer can't store a sale without an order id, or void a sale: when the
+cancel guard was removed in a test, the database rejected the cancel of a confirmed reservation
+instead of silently voiding it.
+
+**Alternatives considered:** Validation in application code only — any new or buggy code path could
+still write an inconsistent row.
+
+**Risks / limitations:** Each confirm must set status, order id and sale time in the same statement,
+which it does.
+
+## 6. Error model
+
+**Decision:** One error shape for every endpoint: `{ error: { code, message, fields?, details? } }`.
+Services throw typed errors (404, 409, 410); a Zod failure becomes 400 `VALIDATION_ERROR` with one
+message per field; one Express error handler writes every error response. Malformed JSON is 400,
+an oversized body 413, and anything unexpected a logged, generic 500.
+
+- `code` names the reservation's state, the HTTP status follows the spec: `RESERVATION_EXPIRED` is
+  410 on confirm and 409 on cancel.
+- An unknown event, or a tier that doesn't belong to the event, in the `POST /reservations` body is
+  404 (`EVENT_NOT_FOUND`, `TIER_NOT_FOUND`); a malformed id there is 400. A malformed reservation id
+  in the URL is 404: it can't match any reservation.
+
+**Why:** The frontend reads one shape and branches on `code`, so "sold out" and "already confirmed"
+are told apart without parsing messages. A missing event can't be fixed by editing the form, so it
+isn't reported as a field error.
+
+**Alternatives considered:** RFC 9457 `problem+json` — more fields than the UI needs; the shape maps
+onto it if required. 400 for an unknown event or tier — it is in the spec's list of body rules, but
+it mixes "you typed something wrong" with "that resource doesn't exist".
+
+**Risks / limitations:** The backend's `ErrorCode` and the frontend's `ApiErrorCode` are kept in
+sync by hand; there is no shared package.
+
+## 7. Schema migrations
+
+**Decision:** The PostgreSQL schema is created by TypeORM migrations, listed explicitly in
+`src/migrations/index.ts`; `synchronize` is off. Migrations run by command
+(`npm run migration:run`, or `npm run db:setup` with the seed). The server does not run them: it
+refuses to start if any are pending. MongoDB has no migrations; the server creates the order
+indexes before it accepts requests.
+
+**Why:** Schema changes are reviewable SQL with a `down()`, and two API instances never race to
+migrate the same database at boot. Generated migrations are reviewed: TypeORM matches CHECK
+constraints by name, so a changed expression (migration 2) had to be written by hand.
+
+**Alternatives considered:** `synchronize: true` — convenient, but it can drop columns and leaves no
+history. Running migrations at boot — simple, but every instance would try at once.
+
+**Risks / limitations:** Tests revert and re-apply every migration and assert that the entities and
+the schema have no drift.
+
+## 8. Integration tests against real databases
+
+**Decision:** Tests that touch a database run against real PostgreSQL 18 and MongoDB 8 started by
+Testcontainers (the same images as `docker-compose.yml`), with migrations applied once per run.
+Unit tests (validation, error handler, configuration) run without Docker.
+
+**Why:** The guarantees that matter (row locks, conditional updates, CHECK constraints, duplicate
+keys) live in the databases, so mocks would test nothing. Concurrency tests fire real parallel HTTP
+requests. Each race test was checked to fail when its guard is removed.
+
+**Alternatives considered:** The compose databases — tests would share and dirty the development
+data. In-memory substitutes (pg-mem, mongodb-memory-server) — they don't reproduce PostgreSQL's
+locking.
+
+**Risks / limitations:** `npm test` needs a running Docker daemon. Test files share one database
+and run one at a time.
+
+## 9. Seed data
+
+**Decision:** The four events and nine tiers from the assessment are inserted in one transaction
+with fixed ids and `ON CONFLICT DO NOTHING`. Prices are stored in integer cents, dates in UTC.
+
+**Why:** Running the seed again, or two seeds at once, inserts nothing twice. Fixed ids make
+links, tests and manual `curl` calls stable across machines. Integer cents avoid floating-point
+rounding in totals.
+
+**Risks / limitations:** The seed never updates an existing row: changing a seeded price requires
+a migration or a manual update.
+
+## 10. Availability calculation
+
+**Decision:** Availability is never stored. `GET /events` and `GET /events/:id` compute
+`capacity − confirmed − active holds` for every tier in one query: reservations that count are
+summed per tier in a single grouped subquery and joined to the tiers. The reserve check uses the
+same definition of "counts" (`countsAgainstCapacity`), so the number a user sees and the number
+the 409 reports come from one rule.
+
+**Why:** A stored counter would need every confirm, cancel and expiry to update it, and expiry
+happens without any write (#2). Computing it on read is always current, and one grouped query keeps
+the cost flat as events and tiers grow (no query per event or per tier; a test asserts one query).
+
+**Alternatives considered:** A counter column maintained on each write — fast to read, but it
+drifts unless expiry also writes, which brings back the sweeper. A query per tier — simpler code,
+N+1 queries.
+
+**Risks / limitations:** The listing scans every counted reservation on each request; at large
+scale it would need caching or a maintained counter reconciled against this query. The number is a
+snapshot: it can change before the user reserves, and the reserve check (#3) is what decides.
+
+## 11. `GET /reservations/:id`, an endpoint the spec doesn't list
+
+**Decision:** Added `GET /reservations/:id`, returning the same shape as `POST /reservations` plus
+the current status (`HELD`, `CONFIRMED`, `CANCELLED` or the derived `EXPIRED`) and
+`order: { id, status } | null`. A missing or malformed id is 404.
+
+**Why:** The reservation page (`/reservations/:id`) must survive a reload or a shared link; without
+this endpoint it could only show data kept in client memory from the create response. `order` is
+read from PostgreSQL, so it appears the moment the sale commits, even while the MongoDB document is
+still being written.
+
+**Alternatives considered:** Keeping the reservation only in client state — the page breaks on
+reload, and it can't show that a hold expired or was confirmed in another tab.
+
+**Risks / limitations:** Anyone with a reservation id can read it, customer name and email
+included; there is no authentication in scope. UUIDv7 ids are not guessable at random, but they are
+not a secret either.
+
+## 12. Frontend data layer: RTK Query with tag invalidation
+
+**Decision:** Every API call goes through one RTK Query `createApi` (`frontend/src/api/api.ts`);
+components use its generated hooks and never call `fetch`. Queries provide `Event` and
+`Reservation` tags, and mutations invalidate what they change: creating a reservation invalidates
+its event and the events list, **also when it fails** (a 409 means the shown availability was
+stale); cancelling invalidates the reservation and every event; confirming invalidates only the
+reservation. The event and reservation pages refetch on every mount (`refetchOnMountOrArgChange`).
+
+**Why:** The UI is almost entirely server state. Tags make "refresh availability after a 409", which
+the spec requires, a declaration instead of a refetch call someone has to remember. Confirming
+doesn't touch events because it doesn't change availability: the hold already counted. A test
+checks each refresh against a mock API whose availability changes, including the 409 case.
+
+**Alternatives considered:** `createAsyncThunk` with hand-written slices — a slice, a status field
+and three reducers per endpoint, and every place that changes availability must refetch by hand.
+No custom `useAppDispatch` / `useAppSelector`: nothing reads the store outside RTK Query's hooks.
+
+**Risks / limitations:** Shown availability is a snapshot. There is no polling, so another
+customer's purchase appears on the next refetch (entering a page, or after a mutation); the backend
+still rejects anything stale with 409. Cancel refetches all events because the DELETE call doesn't
+carry the event id; with four events that costs nothing, with many it would need the id.
+
+## 13. The UI follows the server's status and error codes
+
+**Decision:** The frontend mirrors the API error shape (#6) in `ApiErrorCode` and normalizes every
+failure (API error, network error, non-JSON body) through `getApiError`. Screens branch on `code`,
+not on messages. On the reservation page, the status comes from the server: a confirm or cancel
+failure that means "the reservation changed" (`RESERVATION_EXPIRED`,
+`RESERVATION_ALREADY_CONFIRMED`, `RESERVATION_CANCELLED`, `RESERVATION_NOT_FOUND`) is not shown as
+an error; the reservation is refetched and its new status view explains it. Other failures, such as
+a network error or a 500, are shown as messages and leave the actions available.
+
+**Why:** A 409 means three different things (sold out, already confirmed, cancelled), and each needs
+a different reaction. Letting the refetched status drive the view makes confirm idempotent for the
+user too: a retry that gets "already confirmed" shows the order instead of an error.
+
+**Alternatives considered:** One alert per error code — it would repeat what the status view already
+says, and could contradict it after the refetch.
+
+**Risks / limitations:** `ApiErrorCode` is kept in sync with the backend by hand (see #6).
+
+## 14. Reserve form: React Hook Form + Zod, as hints only
+
+**Decision:** The reserve dialog validates with React Hook Form and a Zod schema built from the
+tier's current availability (`makeReservationSchema(available)`): quantity is a whole number between
+1 and what's available, name is required, email is required and valid. The form's field names
+match the request body, so a 400 `VALIDATION_ERROR` puts each server message under its field. A 409
+shows "only N left, you asked for M" from the error's `details` and keeps the dialog open; because
+the event refetches (#12) and the dialog reads the tier from the latest data, the quantity cap
+updates at once (covered by a test).
+
+**Why:** Fast feedback without a round trip, while the backend stays the only judge: it re-validates
+everything, and the tests show a message only the server knows landing under its field. Zod keeps
+the same validation language as the backend.
+
+**Alternatives considered:** Formik + Yup — equivalent, but a second schema library next to the
+backend's Zod. A fixed cap read when the dialog opens — stale right after a 409.
+
+**Risks / limitations:** The submit button is disabled while the request runs, which stops a double
+click but not a network-level retry: `POST /reservations` is not idempotent, so a retried request
+could create a second hold. Production would send an `Idempotency-Key`.
+
+## 15. Reservation page: a countdown that defers to the server
+
+**Decision:** A held reservation shows a `mm:ss` countdown and the absolute expiry time. When the
+countdown reaches zero the page shows the hold as expired at once and refetches the reservation
+once, so the server confirms `EXPIRED`. After confirming, the order id is shown from the confirm
+response, and from `reservation.order` after a reload. Confirm and Cancel are both disabled while
+either request runs.
+
+**Why:** Waiting for the server would leave a Confirm button that is about to fail; trusting only
+the client clock would let a wrong clock decide. Confirming late is still safe, because the backend
+answers 410 and the page moves to the same expired view (#13).
+
+**Alternatives considered:** Showing only the expiry time — the guide asks for a useful presentation,
+and a countdown says how long is left without arithmetic. Polling the reservation — more requests,
+and expiry is already known from `expiresAt`.
+
+**Risks / limitations:** The countdown uses the client clock. If it runs ahead of the server, the
+page shows "expired" a few seconds early and keeps showing it even if the server still says `HELD`;
+if it runs behind, a confirm gets 410. Returning the server time with the reservation would let the
+client correct the offset. There is no "are you sure?" step before Cancel.
+
+## 16. Dates: event times in UTC, the hold in local time
+
+**Decision:** Event dates are formatted with a fixed `en-US` locale and an explicit UTC zone
+("Sat, Oct 10, 2026, 6:00 PM UTC"). The hold's expiry is shown in the viewer's local time, next to
+the countdown. Money arrives as integer cents and is formatted only for display.
+
+**Why:** The data model stores no venue time zone, so converting an event time to the viewer's zone
+would show each viewer a different hour for the same event; the seed data is defined in UTC. A hold
+is relative to "now", so local time is the useful one there. A fixed locale keeps the UI and the
+tests identical on every machine (tests run with `TZ=UTC`).
+
+**Alternatives considered:** The browser's locale and zone everywhere — friendlier for event dates
+only if the venue zone were known; it isn't.
+
+**Risks / limitations:** Showing local event times would need a venue time zone in the model.
+
+## 17. Serving the frontend and proxying the API through Vite
+
+**Decision:** The frontend calls `/api/*` on its own origin, and Vite forwards those requests to the
+backend with the `/api` prefix removed. Locally, `npm run dev` does this. In Docker Compose, the
+frontend image runs `npm run build` (type check and bundle) and serves the result with
+`vite preview` on port 5173, which reuses the same proxy settings. The target is
+`http://localhost:3000` by default, and `API_PROXY_TARGET` (`http://backend:3000`) in Compose.
+
+**Why:** The browser sees a single origin, so the backend needs no CORS configuration; the spec
+allows the frontend to be "proxied through Vite". Docker serves the real build, so a type error or a
+broken bundle fails the image build instead of reaching the browser. The base URL is one setting
+(`VITE_API_BASE_URL`), which the tests use to point at the mock API.
+
+**Alternatives considered:**
+
+- Calling `http://localhost:3000` directly — needs CORS on the backend and a different URL per
+  environment in the frontend.
+- The dev server in Docker — serves unbundled source and never proves that the build works.
+- nginx serving the static build with an `/api` reverse proxy — closest to production, but one more
+  configuration file and process for a proof of concept.
+
+**Risks / limitations:** `vite preview` is not meant to be a production server; production would
+serve the static files from nginx or a CDN with the same `/api` reverse proxy. `docker-compose.yml`
+has no backend service yet, so the frontend service does not declare a dependency on it.
+
+## 18. Frontend tests: real store, mocked network
+
+**Decision:** Component and page tests render with the real Redux store (a fresh `makeStore()` per
+test) and a memory router; only the network is mocked, with MSW. Unhandled requests fail the test.
+Handlers return the happy path from seed-shaped fixtures, and each test overrides the routes it
+needs (errors, 409s, state changes between calls). Tests assert what the user sees and what reached
+the API, not which functions were called. Timers are faked only where a countdown is tested.
+
+**Why:** Mocking at the HTTP boundary exercises the RTK Query cache, the tag invalidation and the
+error handling exactly as they run in the app. A fresh store per test keeps cached data from leaking
+between tests.
+
+**Alternatives considered:** Mocking the generated hooks or thunks — the tests would pass while the
+data layer is broken.
+
+**Risks / limitations:** The MSW handlers follow the API contract by hand. If the backend changes a
+response shape, the frontend tests keep passing; only an end-to-end test against the real backend
+would catch it, and there isn't one.
