@@ -323,7 +323,9 @@ could create a second hold. Production would send an `Idempotency-Key`.
 countdown reaches zero the page shows the hold as expired at once and refetches the reservation
 once, so the server confirms `EXPIRED`. After confirming, the order id is shown from the confirm
 response, and from `reservation.order` after a reload. Confirm and Cancel are both disabled while
-either request runs.
+either request runs. Cancel asks first ("Cancel this reservation?", with "Keep reservation"
+focused), because releasing a hold can't be undone and the tickets may be gone right after; confirm
+doesn't ask, because it is what the page is for and the countdown already shows what is at stake.
 
 **Why:** Waiting for the server would leave a Confirm button that is about to fail; trusting only
 the client clock would let a wrong clock decide. Confirming late is still safe, because the backend
@@ -336,7 +338,7 @@ and expiry is already known from `expiresAt`.
 **Risks / limitations:** The countdown uses the client clock. If it runs ahead of the server, the
 page shows "expired" a few seconds early and keeps showing it even if the server still says `HELD`;
 if it runs behind, a confirm gets 410. Returning the server time with the reservation would let the
-client correct the offset. There is no "are you sure?" step before Cancel.
+client correct the offset.
 
 ## 16. Dates: event times in UTC, the hold in local time
 

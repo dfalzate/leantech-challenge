@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -220,10 +220,12 @@ describe('ReservationPage', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('cancels the hold and shows it as cancelled', async () => {
+  it('cancels the hold after confirmation and shows it as cancelled', async () => {
     const state = serveReservation(buildReservation())
+    let cancelCalls = 0
     server.use(
       http.delete(RESERVATION_URL, () => {
+        cancelCalls += 1
         state.reservation = buildReservation({ status: 'CANCELLED' })
         return HttpResponse.json({ message: 'Reservation cancelled' })
       }),
@@ -232,6 +234,13 @@ describe('ReservationPage', () => {
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    const dialog = screen.getByRole('dialog', {
+      name: 'Cancel this reservation?',
+    })
+    expect(cancelCalls).toBe(0)
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Cancel reservation' }),
+    )
 
     expect(
       await screen.findByText(
@@ -240,6 +249,30 @@ describe('ReservationPage', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Cancelled')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Back to event' })).toBeVisible()
+    expect(cancelCalls).toBe(1)
+  })
+
+  it('keeps the hold when the cancellation is not confirmed', async () => {
+    serveReservation(buildReservation())
+    let cancelCalls = 0
+    server.use(
+      http.delete(RESERVATION_URL, () => {
+        cancelCalls += 1
+        return HttpResponse.json({ message: 'Reservation cancelled' })
+      }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Keep reservation' }))
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('Held')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm Order' })).toBeEnabled()
+    expect(cancelCalls).toBe(0)
   })
 
   it('shows a network error on confirm and keeps the actions available', async () => {

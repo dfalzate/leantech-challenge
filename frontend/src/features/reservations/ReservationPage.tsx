@@ -10,7 +10,7 @@ import {
   Stack,
   Typography,
 } from '@mui/material'
-import { type ReactNode, useEffect, useEffectEvent } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
 import {
   useCancelReservationMutation,
@@ -24,6 +24,7 @@ import type {
   ReservationStatus,
 } from '../../api/types.ts'
 import { formatCountdown, formatPrice, formatTime } from '../../lib/format.ts'
+import { CancelReservationDialog } from './CancelReservationDialog.tsx'
 import { useCountdown } from './useCountdown.ts'
 
 const STATUS_CHIP: Record<
@@ -109,6 +110,7 @@ function ReservationDetail({
 }: ReservationDetailProps) {
   const [confirm, confirmState] = useConfirmReservationMutation()
   const [cancel, cancelState] = useCancelReservationMutation()
+  const [askingToCancel, setAskingToCancel] = useState(false)
   const remainingMs = useCountdown(reservation.expiresAt)
 
   // The client clock says the hold is over: show it as expired right away and
@@ -192,11 +194,21 @@ function ReservationDetail({
               variant="outlined"
               color="error"
               disabled={busy}
-              onClick={() => cancel(reservation.id)}
+              onClick={() => setAskingToCancel(true)}
             >
               {cancelState.isLoading ? 'Cancelling…' : 'Cancel'}
             </Button>
           </Stack>
+          {/* Inside the HELD view, so it closes on its own if the hold expires. */}
+          <CancelReservationDialog
+            open={askingToCancel}
+            reservation={reservation}
+            onKeep={() => setAskingToCancel(false)}
+            onCancel={() => {
+              setAskingToCancel(false)
+              cancel(reservation.id)
+            }}
+          />
         </Stack>
       )}
 
