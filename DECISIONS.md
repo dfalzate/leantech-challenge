@@ -127,7 +127,9 @@ order id is fixed and the write is idempotent; the 30-second grace only avoids d
 **Risks / limitations:** With several API instances every one of them reconciles; still correct,
 but duplicate work. Production would claim rows with `FOR UPDATE SKIP LOCKED` or run the loop in a
 single worker. A 500 for a sale that did happen is honest but can confuse a client; a retry returns
-409 with the order.
+409 with the order. The reconciler only looks at `order_synced_at`: an order document deleted by
+hand after it was marked synced is not rewritten; that would need a periodic comparison of both
+stores.
 
 ## 5. Invariants enforced by the database
 
@@ -173,7 +175,8 @@ sync by hand; there is no shared package.
 
 **Decision:** The PostgreSQL schema is created by TypeORM migrations, listed explicitly in
 `src/migrations/index.ts`; `synchronize` is off. Migrations run by command
-(`npm run migration:run`, or `npm run db:setup` with the seed). The server does not run them: it
+(`npm run migration:run`; `npm run db:deploy` adds the seed, and is what the one-shot `migrate`
+service runs in Docker, #19). The server does not run them: it
 refuses to start if any are pending. MongoDB has no migrations; the server creates the order
 indexes before it accepts requests.
 
@@ -251,7 +254,8 @@ still being written.
 reload, and it can't show that a hold expired or was confirmed in another tab.
 
 **Risks / limitations:** Anyone with a reservation id can read it, customer name and email
-included; there is no authentication in scope. UUIDv7 ids are not guessable at random, but they are
+included, and confirm or cancel it: there is no authentication in scope, on this endpoint or on
+the existing ones. UUIDv7 ids are not guessable at random, but they are
 not a secret either.
 
 ## 12. Frontend data layer: RTK Query with tag invalidation
