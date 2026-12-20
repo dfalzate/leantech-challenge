@@ -28,7 +28,7 @@ export async function seedDatabase(): Promise<SeedResult> {
         })),
       )
       .orIgnore()
-      .returning(['id'])
+      .returning('id')
       .execute()
 
     const tiers = await manager
@@ -41,7 +41,7 @@ export async function seedDatabase(): Promise<SeedResult> {
         ),
       )
       .orIgnore()
-      .returning(['id'])
+      .returning('id')
       .execute()
 
     // With ON CONFLICT DO NOTHING, RETURNING yields only the rows actually inserted
