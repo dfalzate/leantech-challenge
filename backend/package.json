@@ -1,0 +1,49 @@
+{
+  "name": "ticket-reservation-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#src/*": "./src/*"
+  },
+  "engines": {
+    "node": ">=26.15.1"
+  },
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json && concurrently -k -n tsc,api \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch --env-file-if-exists=.env dist/server.js\"",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node --env-file-if-exists=.env dist/server.js",
+    "db:setup": "npm run build && npm run migration:run && npm run seed",
+    "migration:generate": "npm run build && node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:generate -d dist/shared/db/data-source.js --esm -p",
+    "migration:run": "node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:run -d dist/shared/db/data-source.js",
+    "migration:revert": "node --env-file-if-exists=.env ./node_modules/typeorm/cli.js migration:revert -d dist/shared/db/data-source.js",
+    "seed": "node --env-file-if-exists=.env dist/seed/seed.js",
+    "reconcile": "node --env-file-if-exists=.env dist/modules/reservations/services/order-reconciler.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "oxlint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mongoose": "^9.13.6",
+    "pg": "^8.23.1",
+    "typeorm": "^1.1.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testcontainers/mongodb": "^12.2.3",
+    "@testcontainers/postgresql": "^12.2.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/supertest": "^7.2.1",
+    "concurrently": "^10.1.0",
+    "oxlint": "^1.98.0",
+    "prettier": "^3.10.3",
+    "supertest": "^7.3.2",
+    "typescript": "~7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

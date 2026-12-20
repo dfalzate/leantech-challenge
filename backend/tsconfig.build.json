@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    /* Rewrites relative "./x.ts" imports to "./x.js" in dist. It does not touch
+       "#src/..." aliases, so src/ must keep relative imports (tests may use the alias). */
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}
