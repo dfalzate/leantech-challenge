@@ -6,27 +6,40 @@ TypeORM entities use decorators, which Node's built-in type stripping can't run,
 always compiled with `tsc` (rewriting `.ts` imports to `.js`). Vitest compiles decorators itself
 (oxc, configured in `vitest.config.ts`).
 
+## With Docker
+
+From the repository root, `docker compose up --build` starts PostgreSQL, MongoDB, a one-shot
+`migrate` service (migrations + seed, then exits), the API on http://localhost:3000 and the
+frontend. The API waits for `migrate` to succeed and for MongoDB to be healthy. Running it again is
+safe: no migrations are pending and the seed inserts nothing. `BACKEND_PORT` changes the host port.
+
+The image is multi-stage: `tsc` compiles in a build stage, and the runtime stage holds only
+production dependencies and `dist/`, running as the `node` user with `node` as PID 1 so `docker
+stop` triggers the graceful shutdown.
+
 ## Local setup
 
-1. Start the databases from the repository root: `docker compose up -d` (PostgreSQL on 5433,
-   MongoDB on 27017 by default).
+1. Start only the databases from the repository root: `docker compose up -d postgres mongo`
+   (PostgreSQL on 5433, MongoDB on 27017 by default).
 2. Copy `.env.example` to `.env`. `DATABASE_URL` and `MONGO_URL` are required.
 3. `npm run db:setup` builds, applies migrations and seeds the events. Safe to run again.
 4. `npm run dev`. The API refuses to start while migrations are pending.
 
-| Command                                               | What it does                                                        |
-| ----------------------------------------------------- | ------------------------------------------------------------------- |
-| `npm run dev`                                         | `tsc --watch` + API on http://localhost:3000, restarted on rebuilds |
-| `npm run build` / `npm start`                         | Compile to `dist/` and run it                                       |
-| `npm run db:setup`                                    | Build + `migration:run` + `seed`                                    |
-| `npm run migration:run` / `migration:revert`          | Apply / undo migrations (needs a build)                             |
-| `npm run migration:generate -- src/migrations/<Name>` | Diff entities against the database into a new migration             |
-| `npm run seed`                                        | Insert the assessment events; existing rows are skipped             |
-| `npm test`                                            | Unit + integration tests (needs Docker running)                     |
-| `npx vitest run --project unit`                       | Unit tests only, no Docker                                          |
-| `npm run typecheck`                                   | TypeScript only                                                     |
-| `npm run lint`                                        | oxlint                                                              |
-| `npm run format`                                      | Prettier                                                            |
+| Command                                               | What it does                                                                    |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `npm run dev`                                         | `tsc --watch` + API on http://localhost:3000, restarted on rebuilds             |
+| `npm run build` / `npm start`                         | Compile to `dist/` and run it                                                   |
+| `npm run db:setup`                                    | Build + `db:deploy`                                                             |
+| `npm run db:deploy`                                   | `migration:run` + `seed` on an existing build (the Docker `migrate`)            |
+| `npm run reconcile`                                   | Write MongoDB orders a confirm left unwritten (the API also runs it every 30 s) |
+| `npm run migration:run` / `migration:revert`          | Apply / undo migrations (needs a build)                                         |
+| `npm run migration:generate -- src/migrations/<Name>` | Diff entities against the database into a new migration                         |
+| `npm run seed`                                        | Insert the assessment events; existing rows are skipped                         |
+| `npm test`                                            | Unit + integration tests (needs Docker running)                                 |
+| `npx vitest run --project unit`                       | Unit tests only, no Docker                                                      |
+| `npm run typecheck`                                   | TypeScript only                                                                 |
+| `npm run lint`                                        | oxlint                                                                          |
+| `npm run format`                                      | Prettier                                                                        |
 
 The schema is owned by migrations in `src/migrations` (`synchronize` is off). After changing an
 entity, generate a migration, review its SQL, and add the class to `src/migrations/index.ts`.
