@@ -10,6 +10,25 @@ const apiProxyTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:3000'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // Vendor code changes far less often than the app, so separate chunks
+        // stay cached across deploys and no single chunk exceeds 500 kB.
+        // The first matching group wins.
+        codeSplitting: {
+          groups: [
+            { name: 'mui', test: /node_modules[\\/](@mui|@emotion)[\\/]/ },
+            {
+              name: 'react',
+              test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+            },
+            { name: 'vendor', test: /node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,
