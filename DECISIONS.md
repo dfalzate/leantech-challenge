@@ -265,7 +265,8 @@ components use its generated hooks and never call `fetch`. Queries provide `Even
 `Reservation` tags, and mutations invalidate what they change: creating a reservation invalidates
 its event and the events list, **also when it fails** (a 409 means the shown availability was
 stale); cancelling invalidates the reservation and every event; confirming invalidates only the
-reservation. The event and reservation pages refetch on every mount (`refetchOnMountOrArgChange`).
+reservation. Every page refetches its data on mount (`refetchOnMountOrArgChange`), the events list
+included, so going back to it never shows availability from an older cache entry.
 
 **Why:** The UI is almost entirely server state. Tags make "refresh availability after a 409", which
 the spec requires, a declaration instead of a refetch call someone has to remember. Confirming
@@ -289,7 +290,12 @@ not on messages. On the reservation page, the status comes from the server: a co
 failure that means "the reservation changed" (`RESERVATION_EXPIRED`,
 `RESERVATION_ALREADY_CONFIRMED`, `RESERVATION_CANCELLED`, `RESERVATION_NOT_FOUND`) is not shown as
 an error; the reservation is refetched and its new status view explains it. Other failures, such as
-a network error or a 500, are shown as messages and leave the actions available.
+a network error or a 500, are shown as messages while the hold is still open, and the actions stay
+available; only the latest action's error is shown. A confirm that fails after the sale was saved
+(#4) refetches a confirmed reservation, so the page shows the order, not the error. When a refetch
+fails, the last data stays on screen under a "Couldn't refresh" warning with Retry, which keeps the
+actions, an open reserve dialog and its typed values; only a first load that fails replaces the
+page with an error.
 
 **Why:** A 409 means three different things (sold out, already confirmed, cancelled), and each needs
 a different reaction. Letting the refetched status drive the view makes confirm idempotent for the
@@ -336,9 +342,9 @@ doesn't ask, because it is what the page is for and the countdown already shows 
 the client clock would let a wrong clock decide. Confirming late is still safe, because the backend
 answers 410 and the page moves to the same expired view (#13).
 
-**Alternatives considered:** Showing only the expiry time — the guide asks for a useful presentation,
-and a countdown says how long is left without arithmetic. Polling the reservation — more requests,
-and expiry is already known from `expiresAt`.
+**Alternatives considered:** Showing only the expiry time — the guide asks for a useful
+presentation, and a countdown says how long is left without arithmetic. Polling the reservation —
+more requests, and expiry is already known from `expiresAt`.
 
 **Risks / limitations:** The countdown uses the client clock. If it runs ahead of the server, the
 page shows "expired" a few seconds early and keeps showing it even if the server still says `HELD`;
@@ -390,7 +396,9 @@ errors until it is back, and the UI shows its error state with Retry.
 ## 18. Frontend tests: real store, mocked network
 
 **Decision:** Component and page tests render with the real Redux store (a fresh `makeStore()` per
-test) and a memory router; only the network is mocked, with MSW. Unhandled requests fail the test.
+test) and a memory router; only the network is mocked, with MSW. A request without a handler fails
+the test that made it: the setup records it and throws in `afterEach`, because MSW's own `'error'`
+mode only logs and turns it into a network error that a test may never look at.
 Handlers return the happy path from seed-shaped fixtures, and each test overrides the routes it
 needs (errors, 409s, state changes between calls). Tests assert what the user sees and what reached
 the API, not which functions were called. Timers are faked only where a countdown is tested.
