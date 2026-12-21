@@ -11,9 +11,16 @@ import { migrations } from '../../migrations/index.ts'
  * The schema is owned by migrations, so `synchronize` stays off and migrations run through
  * `npm run migration:run`, never at boot.
  */
+const env = loadEnv()
+
 export const dataSource = new DataSource({
   type: 'postgres',
-  url: loadEnv().DATABASE_URL,
+  // Separate fields rather than a URL, so a password needs no percent-encoding
+  host: env.POSTGRES_HOST,
+  port: env.POSTGRES_PORT,
+  username: env.POSTGRES_USER,
+  password: env.POSTGRES_PASSWORD,
+  database: env.POSTGRES_DB,
   entities: [EventEntity, TicketTierEntity, ReservationEntity],
   migrations,
   synchronize: false,

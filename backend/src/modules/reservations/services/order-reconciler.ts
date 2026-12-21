@@ -1,4 +1,4 @@
-import { loadEnv } from '../../../config/env.ts'
+import { loadEnv, mongoUrl } from '../../../config/env.ts'
 import { dataSource } from '../../../shared/db/data-source.ts'
 import { connectMongo, disconnectMongo } from '../../../shared/db/mongo.ts'
 import { OrderModel } from '../../orders/models/order.model.ts'
@@ -61,7 +61,7 @@ function logResult({ synced, failed }: ReconcileResult): void {
 if (import.meta.main) {
   const env = loadEnv()
   await dataSource.initialize()
-  await connectMongo(env.MONGO_URL)
+  await connectMongo(mongoUrl(env))
   try {
     await OrderModel.init()
     const { synced, failed } = await reconcilePendingOrders()

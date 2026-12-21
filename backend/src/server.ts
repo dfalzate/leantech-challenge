@@ -1,5 +1,5 @@
 import { createApp } from './app.ts'
-import { loadEnv } from './config/env.ts'
+import { loadEnv, mongoUrl } from './config/env.ts'
 import { OrderModel } from './modules/orders/models/order.model.ts'
 import { startOrderReconciler } from './modules/reservations/services/order-reconciler.ts'
 import { dataSource } from './shared/db/data-source.ts'
@@ -23,9 +23,8 @@ async function abortStartup(message: string): Promise<never> {
   process.exit(1)
 }
 
-// Host and database only: the URL also carries the credentials
-const postgres = new URL(env.DATABASE_URL)
-const postgresTarget = `${postgres.host}${postgres.pathname}`
+// Host and database only, never the credentials
+const postgresTarget = `${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`
 
 await dataSource
   .initialize()
@@ -43,7 +42,7 @@ if (await dataSource.showMigrations()) {
 }
 console.log('PostgreSQL migrations are up to date')
 
-const mongo = await connectMongo(env.MONGO_URL).catch((error: unknown) =>
+const mongo = await connectMongo(mongoUrl(env)).catch((error: unknown) =>
   abortStartup(`MongoDB connection failed: ${errorMessage(error)}`),
 )
 console.log(`MongoDB connected to ${mongo.host}:${mongo.port}/${mongo.name}`)
@@ -54,12 +53,14 @@ await OrderModel.init().catch((error: unknown) =>
 )
 
 const app = createApp()
-const server = app.listen(env.PORT, (error) => {
+const server = app.listen(env.BACKEND_PORT, (error) => {
   if (error) {
-    void abortStartup(`Cannot listen on port ${env.PORT}: ${error.message}`)
+    void abortStartup(
+      `Cannot listen on port ${env.BACKEND_PORT}: ${error.message}`,
+    )
     return
   }
-  console.log(`API listening on http://localhost:${env.PORT}`)
+  console.log(`API listening on http://localhost:${env.BACKEND_PORT}`)
 })
 
 // Writes MongoDB orders that a confirm left unwritten (crash or MongoDB failure)

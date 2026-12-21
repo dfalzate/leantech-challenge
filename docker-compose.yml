@@ -34,10 +34,17 @@ services:
   migrate:
     build: ./backend
     command: ['npm', 'run', 'db:deploy']
+    # Same names as backend/.env; hosts and ports are the ones inside the compose network
     environment: &backend-env
       NODE_ENV: production
-      DATABASE_URL: postgres://${POSTGRES_USER:-tickets}:${POSTGRES_PASSWORD:-tickets}@postgres:5432/${POSTGRES_DB:-tickets}
-      MONGO_URL: mongodb://mongo:27017/tickets
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-tickets}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tickets}
+      POSTGRES_DB: ${POSTGRES_DB:-tickets}
+      MONGO_HOST: mongo
+      MONGO_PORT: 27017
+      MONGO_DB: tickets
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,7 +54,7 @@ services:
     build: ./backend
     environment:
       <<: *backend-env
-      PORT: 3000
+      BACKEND_PORT: 3000
     ports:
       - '${BACKEND_PORT:-3000}:3000'
     depends_on:

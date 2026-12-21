@@ -21,7 +21,8 @@ stop` triggers the graceful shutdown.
 
 1. Start only the databases from the repository root: `docker compose up -d postgres mongo`
    (PostgreSQL on 5433, MongoDB on 27017 by default).
-2. Copy `.env.example` to `.env`. `DATABASE_URL` and `MONGO_URL` are required.
+2. Copy `.env.example` to `.env`. The `POSTGRES_*` and `MONGO_*` variables are required; the
+   names match `docker-compose.yml` (see the root README's "Environment variables").
 3. `npm run db:setup` builds, applies migrations and seeds the events. Safe to run again.
 4. `npm run dev`. The API refuses to start while migrations are pending.
 

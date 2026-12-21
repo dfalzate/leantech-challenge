@@ -12,11 +12,17 @@ export default defineConfig({
           name: 'unit',
           include: ['test/**/*.test.ts'],
           exclude: ['test/**/*.int.test.ts'],
-          // Importing the app builds the DataSource, which needs URLs but never connects in unit
-          // tests. Port 1 refuses at once, so an accidental connection fails loudly.
+          // Importing the app builds the DataSource, which needs settings but never connects in
+          // unit tests. Port 1 refuses at once, so an accidental connection fails loudly.
           env: {
-            DATABASE_URL: 'postgres://unit-tests@127.0.0.1:1/never_connects',
-            MONGO_URL: 'mongodb://127.0.0.1:1/never_connects',
+            POSTGRES_HOST: '127.0.0.1',
+            POSTGRES_PORT: '1',
+            POSTGRES_USER: 'unit-tests',
+            POSTGRES_PASSWORD: 'unit-tests',
+            POSTGRES_DB: 'never_connects',
+            MONGO_HOST: '127.0.0.1',
+            MONGO_PORT: '1',
+            MONGO_DB: 'never_connects',
           },
         },
       },
