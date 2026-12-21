@@ -444,6 +444,28 @@ describe('reservations controller', () => {
         expect(await OrderModel.findById(row.order_id)).not.toBeNull()
         expect((await stored(id)).order_synced_at).not.toBeNull()
       })
+
+      it('still answers 409 with the order while MongoDB keeps failing', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const id = await hold()
+        await confirmInPostgresOnly(id)
+        const { order_id: orderId } = await stored(id)
+        await blockOrderFor(id)
+
+        const res = await confirm(id)
+
+        expect(res.status).toBe(409)
+        expect(res.body.error.code).toBe('RESERVATION_ALREADY_CONFIRMED')
+        expect(res.body.error.details.order).toMatchObject({
+          id: orderId,
+          reservationId: id,
+          status: 'CONFIRMED',
+        })
+        expect((await stored(id)).order_synced_at).toBeNull()
+        expect(logged).toHaveBeenCalledWith(
+          expect.stringContaining('the reconciler will retry'),
+        )
+      })
     })
   })
 

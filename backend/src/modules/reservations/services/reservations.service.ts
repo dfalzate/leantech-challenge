@@ -182,12 +182,22 @@ async function confirmFailure(id: string): Promise<Error> {
   }
   switch (sale.status) {
     case 'CONFIRMED':
-      // A retry after a lost response, or after a crash before the order was written: make sure
-      // the order exists, then hand it back so the client can recover it
+      // A retry after a lost response, or after a crash before the order was written: try to
+      // write the missing order, then hand the order back so the client can recover it. The 409
+      // doesn't depend on MongoDB: the order is defined by the sale in PostgreSQL, and if the
+      // write fails here the reconciler completes it later.
+      try {
+        await syncOrder(sale)
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        console.error(
+          `Order write failed for confirmed reservation ${id}; the reconciler will retry: ${reason}`,
+        )
+      }
       return new ConflictError(
         'RESERVATION_ALREADY_CONFIRMED',
         'Reservation is already confirmed',
-        { order: await syncOrder(sale) },
+        { order: toOrderDto(sale) },
       )
     case 'CANCELLED':
       return new ConflictError(
@@ -207,14 +217,10 @@ async function confirmFailure(id: string): Promise<Error> {
 
 /** Steps 2–3 of a confirm. Safe to repeat: the order id is fixed and the write is idempotent. */
 async function syncOrder(sale: SaleRow): Promise<OrderDto> {
-  if (sale.order_id === null || sale.confirmed_at === null) {
-    throw new Error(`Reservation ${sale.id} is not a sale`)
-  }
-  const totalCents = sale.unit_price_cents * sale.quantity
-
+  const order = toOrderDto(sale)
   if (sale.order_synced_at === null) {
     await saveOrder({
-      _id: sale.order_id,
+      _id: order.id,
       reservationId: sale.id,
       status: 'CONFIRMED',
       event: {
@@ -226,10 +232,10 @@ async function syncOrder(sale: SaleRow): Promise<OrderDto> {
       tier: { id: sale.tier_id, name: sale.tier_name },
       quantity: sale.quantity,
       unitPriceCents: sale.unit_price_cents,
-      totalCents,
+      totalCents: order.totalCents,
       customer: { name: sale.customer_name, email: sale.customer_email },
       // The sale time from PostgreSQL, not the time this write happens
-      confirmedAt: sale.confirmed_at,
+      confirmedAt: new Date(order.confirmedAt),
     })
     await dataSource.query(
       `UPDATE reservations SET order_synced_at = now()
@@ -237,7 +243,15 @@ async function syncOrder(sale: SaleRow): Promise<OrderDto> {
       [sale.id],
     )
   }
+  return order
+}
 
+/** The order as the API returns it, built from the sale in PostgreSQL alone. */
+function toOrderDto(sale: SaleRow): OrderDto {
+  if (sale.order_id === null || sale.confirmed_at === null) {
+    throw new Error(`Reservation ${sale.id} is not a sale`)
+  }
+  const totalCents = sale.unit_price_cents * sale.quantity
   return {
     id: sale.order_id,
     reservationId: sale.id,
