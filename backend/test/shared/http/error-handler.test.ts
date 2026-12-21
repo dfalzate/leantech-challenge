@@ -167,6 +167,23 @@ describe('errorHandler', () => {
   })
 })
 
+describe('errorHandler with path parameters', () => {
+  it('maps a parameter that cannot be percent-decoded to 404, not 500', async () => {
+    const app = express()
+    app.get('/items/:id', (_req, res) => {
+      res.json({ ok: true })
+    })
+    app.use(errorHandler)
+
+    const res = await request(app).get('/items/%E0%A4%A')
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({
+      error: { code: 'NOT_FOUND', message: 'No resource matches this URL' },
+    })
+  })
+})
+
 describe('notFoundHandler', () => {
   it('returns 404 with the method and path', async () => {
     const app = buildApp((_req, res) => {

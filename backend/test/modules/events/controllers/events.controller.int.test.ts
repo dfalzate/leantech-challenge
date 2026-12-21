@@ -84,6 +84,13 @@ describe('events controller', () => {
         expect(res.body.error.code).toBe('EVENT_NOT_FOUND')
       },
     )
+
+    it('returns 404 for an id that is not valid percent-encoding', async () => {
+      const res = await request(app).get('/events/%E0')
+
+      expect(res.status).toBe(404)
+      expect(res.body.error.code).toBe('NOT_FOUND')
+    })
   })
 
   describe('availability through the API', () => {

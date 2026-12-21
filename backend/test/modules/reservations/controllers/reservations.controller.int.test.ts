@@ -619,5 +619,12 @@ describe('reservations controller', () => {
         expect(res.body.error.code).toBe('RESERVATION_NOT_FOUND')
       },
     )
+
+    it('returns 404 for an id that is not valid percent-encoding', async () => {
+      const res = await getReservation('%E0%A4%A')
+
+      expect(res.status).toBe(404)
+      expect(res.body.error.code).toBe('NOT_FOUND')
+    })
   })
 })

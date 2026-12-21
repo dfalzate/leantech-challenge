@@ -39,6 +39,16 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return
   }
 
+  // The router couldn't percent-decode a path parameter (`/reservations/%E0`). No resource can
+  // have that id, so it is a 404 like any other id that matches nothing, not a server error.
+  if (err instanceof URIError) {
+    send(res, 404, {
+      code: 'NOT_FOUND',
+      message: 'No resource matches this URL',
+    })
+    return
+  }
+
   const bodyError = bodyParserError(err)
   if (bodyError) {
     send(res, bodyError.status, bodyError.body)
