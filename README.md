@@ -70,17 +70,17 @@ A value in the shell takes precedence over `frontend/.env`. The frontend is publ
 
 ## API
 
-| Method and path                  | Success                                      | Errors                                                                                      |
-| -------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `GET /events`                    | 200, events with tiers and live availability | —                                                                                           |
-| `GET /events/:id`                | 200, one event                               | 404                                                                                         |
-| `POST /reservations`             | 201, a 10-minute hold                        | 400 per field, 404 event or tier, 409 not enough tickets (with `available` and `requested`) |
-| `POST /reservations/:id/confirm` | 200, the order                               | 404, 409 already confirmed (with the order) or cancelled, 410 expired                       |
-| `DELETE /reservations/:id`       | 200, releases the hold                       | 404, 409 confirmed or expired                                                               |
-| `GET /reservations/:id`          | 200, the reservation and its current status  | 404                                                                                         |
+| Method and path                  | Success                                                                          | Errors                                                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /events`                    | 200, events with tiers and live availability                                     | —                                                                                                                                   |
+| `GET /events/:id`                | 200, one event                                                                   | 404                                                                                                                                 |
+| `POST /reservations`             | 201, a 10-minute hold; a retry with the same `Idempotency-Key` gets the same one | 400 per field, 404 event or tier, 409 not enough tickets (with `available` and `requested`) or the key reused with a different body |
+| `POST /reservations/:id/confirm` | 200, the order                                                                   | 404, 409 already confirmed (with the order) or cancelled, 410 expired                                                               |
+| `DELETE /reservations/:id`       | 200, releases the hold                                                           | 404, 409 confirmed or expired                                                                                                       |
+| `GET /reservations/:id`          | 200, the reservation and its current status                                      | 404                                                                                                                                 |
 
 `GET /reservations/:id` isn't in the assignment; the reservation page needs it to survive a reload
-(DECISIONS #11). Every error has the shape `{ "error": { "code", "message", "fields?", "details?" } }`.
+(DECISIONS #11). `POST /reservations` takes an optional `Idempotency-Key` header (DECISIONS #22). Every error has the shape `{ "error": { "code", "message", "fields?", "details?" } }`.
 Money is in integer cents and times are ISO 8601 in UTC.
 
 ```bash

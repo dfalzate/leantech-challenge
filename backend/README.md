@@ -85,6 +85,7 @@ directly and checked for the typed errors the error handler relies on.
 | `modules/reservations/services/order-reconciler.ts`                                | `…/reservations/services/order-reconciler.int.test.ts`             |
 | `modules/reservations/dtos/create-reservation.dto.ts`                              | `…/reservations/dtos/create-reservation.dto.test.ts`               |
 | `modules/reservations/dtos/reservation-id.dto.ts`                                  | `…/reservations/dtos/reservation-id.dto.test.ts`                   |
+| `modules/reservations/dtos/idempotency-key.dto.ts`                                 | `…/reservations/dtos/idempotency-key.dto.test.ts`                  |
 | `modules/reservations/entities/reservation.entity.ts`                              | `…/reservations/entities/reservation.entity.int.test.ts`           |
 | `modules/orders/services/orders.service.ts`                                        | `…/orders/services/orders.service.int.test.ts`                     |
 | `modules/orders/models/order.model.ts`                                             | `…/orders/models/order.model.int.test.ts`                          |

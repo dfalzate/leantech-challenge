@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { type EntityManager, QueryFailedError } from 'typeorm'
 import { EventEntity } from '../../events/entities/event.entity.ts'
 import { TicketTierEntity } from '../../events/entities/ticket-tier.entity.ts'
 import type { OrderDto } from '../../orders/dtos/order.dto.ts'
@@ -12,11 +14,16 @@ import {
 import {
   CANCELLED_MESSAGE,
   HOLD_MINUTES,
+  IDEMPOTENCY_KEY_REUSED_MESSAGE,
   SALE_COLUMNS,
 } from '../constants/reservations.constants.ts'
 import type { CreateReservationInput } from '../dtos/create-reservation.dto.ts'
 import type { ReservationDto } from '../dtos/reservation.dto.ts'
-import type { ReconcileResult, SaleRow } from '../types/reservations.types.ts'
+import type {
+  CreateReservationResult,
+  ReconcileResult,
+  SaleRow,
+} from '../types/reservations.types.ts'
 import { ReservationEntity } from '../entities/reservation.entity.ts'
 import { countsAgainstCapacity } from './availability.ts'
 
@@ -32,10 +39,46 @@ import { countsAgainstCapacity } from './availability.ts'
  * Times use `statement_timestamp()`, not `now()`: `now()` is fixed when the transaction starts,
  * before any wait for the lock, so it would count holds that expired during the wait and start the
  * new hold's 10 minutes early.
+ *
+ * With an Idempotency-Key, a retry gets the reservation the key first created instead of a second
+ * hold (`replayed`), and the key with a different body is a 409. The key is looked up after the
+ * tier lock, so two concurrent requests with the same body run one at a time and the second finds
+ * the first's row. Requests with the same key for different tiers don't share a lock: the unique
+ * index rejects the second insert, which then reads the winner's row.
  */
 export async function createReservation(
   input: CreateReservationInput,
-): Promise<ReservationDto> {
+  idempotencyKey?: string,
+): Promise<CreateReservationResult> {
+  const requestHash = idempotencyKey === undefined ? null : hashRequest(input)
+  try {
+    const created = await insertHold(input, idempotencyKey, requestHash)
+    if (typeof created !== 'string') {
+      return { reservation: created, replayed: false }
+    }
+    return { reservation: await getReservation(created), replayed: true }
+  } catch (error) {
+    if (
+      idempotencyKey === undefined ||
+      requestHash === null ||
+      !isIdempotencyKeyTaken(error)
+    ) {
+      throw error
+    }
+    const previous = await dataSource.transaction((manager) =>
+      findByIdempotencyKey(manager, idempotencyKey, requestHash),
+    )
+    if (previous === undefined) throw error
+    return { reservation: await getReservation(previous), replayed: true }
+  }
+}
+
+/** The new hold, or the id of the reservation this Idempotency-Key already created. */
+async function insertHold(
+  input: CreateReservationInput,
+  idempotencyKey: string | undefined,
+  requestHash: string | null,
+): Promise<ReservationDto | string> {
   return dataSource.transaction(async (manager) => {
     const event = await manager.findOneBy(EventEntity, { id: input.eventId })
     if (!event) {
@@ -51,6 +94,15 @@ export async function createReservation(
         'TIER_NOT_FOUND',
         'Ticket tier not found for this event',
       )
+    }
+
+    if (idempotencyKey !== undefined && requestHash !== null) {
+      const previous = await findByIdempotencyKey(
+        manager,
+        idempotencyKey,
+        requestHash,
+      )
+      if (previous !== undefined) return previous
     }
 
     const counted: { taken: number } | undefined = await manager
@@ -83,6 +135,8 @@ export async function createReservation(
         customerName: input.customerName,
         customerEmail: input.customerEmail,
         status: 'HELD',
+        idempotencyKey: idempotencyKey ?? null,
+        requestHash,
         expiresAt: () =>
           `statement_timestamp() + make_interval(mins => ${HOLD_MINUTES})`,
       })
@@ -104,6 +158,47 @@ export async function createReservation(
       order: null,
     }
   })
+}
+
+/** Identifies a request body after validation (trimmed), in a fixed field order. */
+function hashRequest(input: CreateReservationInput): string {
+  const fields = [
+    input.eventId,
+    input.tierId,
+    input.quantity,
+    input.customerName,
+    input.customerEmail,
+  ]
+  return createHash('sha256').update(JSON.stringify(fields)).digest('hex')
+}
+
+/**
+ * The id of the reservation this key created, if any. The same key with another body is a 409
+ * that reveals nothing about the first request.
+ */
+async function findByIdempotencyKey(
+  manager: EntityManager,
+  idempotencyKey: string,
+  requestHash: string,
+): Promise<string | undefined> {
+  const previous = await manager.findOne(ReservationEntity, {
+    select: { id: true, requestHash: true },
+    where: { idempotencyKey },
+  })
+  if (previous === null) return undefined
+  if (previous.requestHash !== requestHash) {
+    throw new ConflictError(
+      'IDEMPOTENCY_KEY_REUSED',
+      IDEMPOTENCY_KEY_REUSED_MESSAGE,
+    )
+  }
+  return previous.id
+}
+
+function isIdempotencyKeyTaken(error: unknown): boolean {
+  if (!(error instanceof QueryFailedError)) return false
+  const { code, constraint } = error as { code?: string; constraint?: string }
+  return code === '23505' && constraint === 'ux_reservations_idempotency_key'
 }
 
 /**

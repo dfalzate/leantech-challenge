@@ -525,3 +525,35 @@ ids, not personal data. The request line logs the URL with its query string, so 
 parameter with personal data would be logged. The id is not sent on to MongoDB or PostgreSQL, and
 the reconciler's lines have none. Shipping, retention and alerting are left to the platform that
 collects stdout.
+
+## 22. Idempotent reserve with an optional Idempotency-Key
+
+**Decision:** `POST /reservations` accepts an optional `Idempotency-Key` header (1–255 printable
+ASCII characters). The key and a SHA-256 of the validated body are stored on the reservation, under
+a partial unique index. A retry with the same key and body gets the reservation the key created:
+201, the same `Location`, `Idempotent-Replayed: true`, and the reservation as it is now (it may be
+CONFIRMED or EXPIRED by then). The same key with a different body is a 409
+`IDEMPOTENCY_KEY_REUSED` that reveals nothing about the first request. Without a key the endpoint
+behaves as before.
+
+**Why:** A client that loses the response to a reserve and retries would create a second hold. It
+can't oversell (it goes through the same lock and check, #3), but it blocks tickets other buyers
+could take until it expires. The key is looked up inside the reserve transaction, after the tier
+lock, so a retry of the same request waits for the first, sees its row and returns it, even if
+the tier has sold out since. A reused key for another tier takes another lock; there the unique
+index rejects the second insert, and that request reads the winner's row and answers the 409.
+Tests cover the replay, a replay after the tier sold out, a replay after confirm, the 409, eight
+racing retries (one row), the two-tier race and a malformed key. Removing the lookup after the
+lock fails the sold-out replay; removing the unique-violation recovery fails the two-tier race.
+
+**Alternatives considered:** A separate idempotency table storing each response (as Stripe does) —
+reusable for every POST, but the stored response is written apart from the reservation and needs
+its own concurrency handling; only one endpoint needs it here. Deduplicating on email, tier and
+quantity — no client change, but it would block a customer's legitimate second purchase.
+
+**Risks / limitations:** Keys never expire and are global, not per client, since there are no
+accounts: a reused key always maps to its first reservation. A replay needs the same body, customer
+data included, so it can't be used to read someone else's reservation. The replay returns the
+current state, not a byte-for-byte copy of the first response. Only reserve takes a key: confirm
+and cancel are already safe to retry (a repeated cancel answers 200, a repeated confirm a 409 with
+the order; #2, #4).

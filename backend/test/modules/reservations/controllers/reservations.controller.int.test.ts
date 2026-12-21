@@ -221,6 +221,137 @@ describe('reservations controller', () => {
     })
   })
 
+  describe('POST /reservations with an Idempotency-Key', () => {
+    /** How many reservations a key created. */
+    async function rowsFor(key: string): Promise<number> {
+      const [row] = (await dataSource.query(
+        'SELECT count(*)::int AS n FROM reservations WHERE idempotency_key = $1',
+        [key],
+      )) as { n: number }[]
+      return row?.n ?? 0
+    }
+
+    it('answers a retry with the same reservation instead of a second hold', async () => {
+      const key = crypto.randomUUID()
+
+      const first = await reserve().set('Idempotency-Key', key)
+      const retry = await reserve().set('Idempotency-Key', key)
+
+      expect(first.status).toBe(201)
+      expect(first.headers['idempotent-replayed']).toBeUndefined()
+      expect(retry.status).toBe(201)
+      expect(retry.headers['idempotent-replayed']).toBe('true')
+      expect(retry.headers.location).toBe(first.headers.location)
+      expect(retry.body).toEqual(first.body)
+      expect(await rowsFor(key)).toBe(1)
+      expect(await heldQuantity(VIP_TIER_ID)).toBe(2)
+    })
+
+    it('replays even when the tier has sold out since', async () => {
+      const tierId = await createTier(2)
+      const key = crypto.randomUUID()
+      const first = await reserve({ tierId, quantity: 2 }).set(
+        'Idempotency-Key',
+        key,
+      )
+
+      const retry = await reserve({ tierId, quantity: 2 }).set(
+        'Idempotency-Key',
+        key,
+      )
+
+      expect(retry.status).toBe(201)
+      expect(retry.body.id).toBe(first.body.id)
+    })
+
+    it('replays the reservation as it is now', async () => {
+      const key = crypto.randomUUID()
+      const first = await reserve().set('Idempotency-Key', key)
+      await confirm(first.body.id).expect(200)
+
+      const retry = await reserve().set('Idempotency-Key', key)
+
+      expect(retry.status).toBe(201)
+      expect(retry.body).toMatchObject({
+        id: first.body.id,
+        status: 'CONFIRMED',
+        order: { status: 'CONFIRMED' },
+      })
+    })
+
+    it('rejects the same key with a different body, revealing nothing about the first', async () => {
+      const key = crypto.randomUUID()
+      await reserve().set('Idempotency-Key', key).expect(201)
+
+      const res = await reserve({ quantity: 3 }).set('Idempotency-Key', key)
+
+      expect(res.status).toBe(409)
+      expect(res.body).toEqual({
+        error: {
+          code: 'IDEMPOTENCY_KEY_REUSED',
+          message:
+            'This Idempotency-Key was already used with a different request',
+        },
+      })
+      expect(await rowsFor(key)).toBe(1)
+    })
+
+    it('creates one reservation when retries with the same key race', async () => {
+      const key = crypto.randomUUID()
+
+      const responses = await Promise.all(
+        Array.from({ length: 8 }, () => reserve().set('Idempotency-Key', key)),
+      )
+
+      expect(responses.map((res) => res.status)).toEqual(Array(8).fill(201))
+      expect(new Set(responses.map((res) => res.body.id)).size).toBe(1)
+      expect(
+        responses.filter(
+          (res) => res.headers['idempotent-replayed'] !== 'true',
+        ),
+      ).toHaveLength(1)
+      expect(await rowsFor(key)).toBe(1)
+      expect(await heldQuantity(VIP_TIER_ID)).toBe(2)
+    })
+
+    it('lets one of two racing requests with the same key for different tiers win', async () => {
+      // Different tiers take different locks, so only the unique index decides
+      const [tierA, tierB] = await Promise.all([createTier(3), createTier(4)])
+      const key = crypto.randomUUID()
+
+      const responses = await Promise.all([
+        reserve({ tierId: tierA, quantity: 1 }).set('Idempotency-Key', key),
+        reserve({ tierId: tierB, quantity: 1 }).set('Idempotency-Key', key),
+      ])
+
+      expect(responses.map((res) => res.status).sort()).toEqual([201, 409])
+      expect(await rowsFor(key)).toBe(1)
+      expect((await heldQuantity(tierA)) + (await heldQuantity(tierB))).toBe(1)
+    })
+
+    it('rejects a malformed key with a field-level 400', async () => {
+      const res = await reserve().set('Idempotency-Key', 'not a valid key')
+
+      expect(res.status).toBe(400)
+      expect(res.body.error).toMatchObject({
+        code: 'VALIDATION_ERROR',
+        fields: {
+          'Idempotency-Key':
+            'Idempotency-Key must be 1 to 255 printable ASCII characters without spaces',
+        },
+      })
+      expect(await heldQuantity(VIP_TIER_ID)).toBe(0)
+    })
+
+    it('without a key, two identical requests still create two holds', async () => {
+      const first = await reserve().expect(201)
+      const second = await reserve().expect(201)
+
+      expect(second.body.id).not.toBe(first.body.id)
+      expect(await heldQuantity(VIP_TIER_ID)).toBe(4)
+    })
+  })
+
   describe('POST /reservations/:id/confirm', () => {
     it('confirms a hold, returns the order and writes it to MongoDB', async () => {
       const id = await hold()

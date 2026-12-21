@@ -7,6 +7,9 @@ export const RESERVATION_STATUSES = ['HELD', 'CONFIRMED', 'CANCELLED'] as const
 /** How long a hold lasts before it stops counting against availability. */
 export const HOLD_MINUTES = 10
 
+export const IDEMPOTENCY_KEY_REUSED_MESSAGE =
+  'This Idempotency-Key was already used with a different request'
+
 export const CANCELLED_MESSAGE =
   'Reservation cancelled; the held tickets are available again'
 

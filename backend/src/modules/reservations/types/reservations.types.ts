@@ -1,4 +1,5 @@
 import type { RESERVATION_STATUSES } from '../constants/reservations.constants.ts'
+import type { ReservationDto } from '../dtos/reservation.dto.ts'
 
 /** A status stored in `reservations.status`. */
 export type ReservationStatus = (typeof RESERVATION_STATUSES)[number]
@@ -22,6 +23,12 @@ export interface SaleRow {
   event_name: string
   event_starts_at: Date
   event_location: string
+}
+
+/** What POST /reservations answers: the reservation, and whether an Idempotency-Key replayed it. */
+export interface CreateReservationResult {
+  reservation: ReservationDto
+  replayed: boolean
 }
 
 export interface ReconcileResult {

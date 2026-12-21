@@ -56,8 +56,9 @@ describe('reservations service', () => {
     it('returns a HELD reservation that expires in ten minutes', async () => {
       const before = Date.now()
 
-      const reservation = await createReservation(input)
+      const { reservation, replayed } = await createReservation(input)
 
+      expect(replayed).toBe(false)
       expect(reservation).toMatchObject({ status: 'HELD', totalCents: 30000 })
       const holdMs = Date.parse(reservation.expiresAt) - before
       expect(holdMs).toBeGreaterThan(9 * 60_000)

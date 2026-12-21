@@ -30,6 +30,16 @@ const statusList = RESERVATION_STATUSES.map((status) => `'${status}'`).join(
   'ck_reservations_synced_only_when_confirmed',
   `"order_synced_at" IS NULL OR "status" = 'CONFIRMED'`,
 )
+// A key always comes with the hash of the request it was first sent with
+@Check(
+  'ck_reservations_idempotency_pair',
+  `("idempotency_key" IS NULL) = ("request_hash" IS NULL)`,
+)
+// One reservation per Idempotency-Key; requests without one aren't constrained
+@Index('ux_reservations_idempotency_key', ['idempotencyKey'], {
+  unique: true,
+  where: `"idempotency_key" IS NOT NULL`,
+})
 // Rows that count against availability (confirmed sales and holds)
 @Index('ix_reservations_tier_counted', ['tierId'], {
   where: `"status" IN ('HELD', 'CONFIRMED')`,
@@ -78,4 +88,12 @@ export class ReservationEntity {
   /** NULL while the MongoDB order document is still pending. */
   @Column({ name: 'order_synced_at', type: 'timestamptz', nullable: true })
   orderSyncedAt!: Date | null
+
+  /** The client's Idempotency-Key header, when it sent one; a retry with it gets this reservation. */
+  @Column({ name: 'idempotency_key', type: 'text', nullable: true })
+  idempotencyKey!: string | null
+
+  /** SHA-256 of the validated request body, to tell a retry from a reused key. */
+  @Column({ name: 'request_hash', type: 'text', nullable: true })
+  requestHash!: string | null
 }
