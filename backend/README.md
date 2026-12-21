@@ -81,11 +81,16 @@ directly and checked for the typed errors the error handler relies on.
 | `config/env.ts`, `seed/*`, `app.ts`                           | `config/env.test.ts`, `seed/*.test.ts`, `app.test.ts`              |
 
 `…` is `modules`. Router tests check only which controller each method and path reaches; what the
-route does is covered by the controller's HTTP tests. Without a test file of their own: DTO files
-that only declare types (`event.dto.ts`, `reservation.dto.ts`, `order.dto.ts`, checked by the
-compiler), and `server.ts`, the process entry point (connect, listen, start the reconciler, shut
-down on SIGTERM). Its pieces are tested separately; the process as a whole was checked in Docker:
-startup with a database down, `docker stop`, and a `kill -9` mid-confirm.
+route does is covered by the controller's HTTP tests. Each module keeps its named values in
+`constants/<module>.constants.ts` and its internal types (stored statuses, query row shapes,
+options) in `types/<module>.types.ts`; `dtos/` holds the API contract: the request schemas and
+types, the response types the frontend mirrors, and the id parsers. Without a test file of
+their own: the `types/` files and the DTO files that only declare types (`event.dto.ts`,
+`reservation.dto.ts`, `order.dto.ts`), which hold no runtime code and are checked by the compiler; the
+`constants/` files, whose values are exercised by the tests of the code that uses them; and
+`server.ts`, the process entry point (connect, listen, start the reconciler, shut down on SIGTERM).
+Its pieces are tested separately; the process as a whole was checked in Docker: startup with a
+database down, `docker stop`, and a `kill -9` mid-confirm.
 
 ### Required scenarios
 

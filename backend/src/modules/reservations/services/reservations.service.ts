@@ -8,12 +8,16 @@ import {
   GoneError,
   NotFoundError,
 } from '../../../shared/http/app-error.ts'
+import {
+  CANCELLED_MESSAGE,
+  HOLD_MINUTES,
+  SALE_COLUMNS,
+} from '../constants/reservations.constants.ts'
 import type { CreateReservationInput } from '../dtos/create-reservation.dto.ts'
 import type { ReservationDto } from '../dtos/reservation.dto.ts'
+import type { ReconcileResult, SaleRow } from '../types/reservations.types.ts'
 import { ReservationEntity } from '../entities/reservation.entity.ts'
 import { countsAgainstCapacity } from './availability.ts'
-
-export const HOLD_MINUTES = 10
 
 /**
  * Creates a 10-minute hold. The availability check and the insert run in one transaction that
@@ -100,34 +104,6 @@ export async function createReservation(
     }
   })
 }
-
-/** A reservation joined with its tier and event: everything an order snapshot needs. */
-interface SaleRow {
-  id: string
-  status: 'HELD' | 'CONFIRMED' | 'CANCELLED'
-  expires_at: Date
-  unexpired: boolean
-  order_id: string | null
-  confirmed_at: Date | null
-  order_synced_at: Date | null
-  quantity: number
-  unit_price_cents: number
-  customer_name: string
-  customer_email: string
-  tier_id: string
-  tier_name: string
-  event_id: string
-  event_name: string
-  event_starts_at: Date
-  event_location: string
-}
-
-const SALE_COLUMNS = `
-  r.id, r.status, r.expires_at, r.expires_at > now() AS unexpired, r.order_id, r.confirmed_at,
-  r.order_synced_at, r.quantity, r.unit_price_cents, r.customer_name, r.customer_email,
-  t.id AS tier_id, t.name AS tier_name,
-  e.id AS event_id, e.name AS event_name, e.starts_at AS event_starts_at,
-  e.location AS event_location`
 
 /**
  * Confirms a hold and returns its order.
@@ -266,9 +242,6 @@ function toOrderDto(sale: SaleRow): OrderDto {
   }
 }
 
-export const CANCELLED_MESSAGE =
-  'Reservation cancelled; the held tickets are available again'
-
 /**
  * Releases a hold. One guarded UPDATE moves HELD → CANCELLED only while the hold is still active,
  * so it can't undo a sale and can't race a confirm: whichever commits first wins, and the other
@@ -357,11 +330,6 @@ export async function getReservation(id: string): Promise<ReservationDto> {
         ? null
         : { id: sale.order_id, status: 'CONFIRMED' },
   }
-}
-
-export interface ReconcileResult {
-  synced: number
-  failed: number
 }
 
 /**

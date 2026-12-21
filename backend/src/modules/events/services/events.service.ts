@@ -2,33 +2,7 @@ import { dataSource } from '../../../shared/db/data-source.ts'
 import { NotFoundError } from '../../../shared/http/app-error.ts'
 import { countsAgainstCapacity } from '../../reservations/services/availability.ts'
 import type { EventDto } from '../dtos/event.dto.ts'
-
-interface EventColumns {
-  event_id: string
-  event_name: string
-  starts_at: Date
-  location: string
-  description: string
-}
-
-/** One row per tier; an event without tiers comes back as one row with every tier column NULL. */
-type EventTierRow = EventColumns &
-  (
-    | {
-        tier_id: string
-        tier_name: string
-        price_cents: number
-        capacity: number
-        available: number
-      }
-    | {
-        tier_id: null
-        tier_name: null
-        price_cents: null
-        capacity: null
-        available: null
-      }
-  )
+import type { EventTierRow } from '../types/events.types.ts'
 
 /**
  * Events with their tiers and availability in one query: tickets taken are summed per tier in a

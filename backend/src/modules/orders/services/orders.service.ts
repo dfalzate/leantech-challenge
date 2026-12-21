@@ -1,5 +1,6 @@
 import { mongo } from 'mongoose'
-import { type Order, OrderModel } from '../models/order.model.ts'
+import { OrderModel } from '../models/order.model.ts'
+import type { Order } from '../types/orders.types.ts'
 
 /**
  * Writes the order document once. `_id` is the order id PostgreSQL assigned on confirm, so a

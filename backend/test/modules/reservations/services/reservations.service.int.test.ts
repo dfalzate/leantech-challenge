@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { OrderModel } from '#src/modules/orders/models/order.model.ts'
+import { CANCELLED_MESSAGE } from '#src/modules/reservations/constants/reservations.constants.ts'
 import {
   cancelReservation,
-  CANCELLED_MESSAGE,
   confirmReservation,
   createReservation,
   getReservation,

@@ -1,4 +1,4 @@
-import type { ReservationStatus } from '../entities/reservation.entity.ts'
+import type { ReservationStatus } from '../types/reservations.types.ts'
 
 /** Stored statuses plus EXPIRED, which is derived from `expires_at` and never stored. */
 export type ReservationApiStatus = ReservationStatus | 'EXPIRED'

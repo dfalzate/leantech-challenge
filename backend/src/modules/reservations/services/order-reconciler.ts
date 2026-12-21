@@ -2,17 +2,12 @@ import { loadEnv, mongoUrl } from '../../../config/env.ts'
 import { dataSource } from '../../../shared/db/data-source.ts'
 import { connectMongo, disconnectMongo } from '../../../shared/db/mongo.ts'
 import { OrderModel } from '../../orders/models/order.model.ts'
-import {
-  type ReconcileResult,
-  reconcilePendingOrders,
-} from './reservations.service.ts'
-
-export const RECONCILE_INTERVAL_MS = 30_000
-
-export interface ReconcilerOptions {
-  intervalMs?: number
-  graceSeconds?: number
-}
+import { RECONCILE_INTERVAL_MS } from '../constants/reservations.constants.ts'
+import type {
+  ReconcileResult,
+  ReconcilerOptions,
+} from '../types/reservations.types.ts'
+import { reconcilePendingOrders } from './reservations.service.ts'
 
 /**
  * Runs `reconcilePendingOrders` every `intervalMs` inside the API process. Each run is scheduled

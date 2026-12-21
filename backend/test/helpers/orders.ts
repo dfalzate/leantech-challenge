@@ -1,4 +1,4 @@
-import type { Order } from '#src/modules/orders/models/order.model.ts'
+import type { Order } from '#src/modules/orders/types/orders.types.ts'
 
 /** A valid order document for the seeded festival VIP tier. */
 export function buildOrder(

@@ -1,7 +1,7 @@
 import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { OrderModel } from '#src/modules/orders/models/order.model.ts'
-import { CANCELLED_MESSAGE } from '#src/modules/reservations/services/reservations.service.ts'
+import { CANCELLED_MESSAGE } from '#src/modules/reservations/constants/reservations.constants.ts'
 import { countsAgainstCapacity } from '#src/modules/reservations/services/availability.ts'
 import { dataSource } from '#src/shared/db/data-source.ts'
 import { useTestDatabases } from '../../../helpers/databases.ts'

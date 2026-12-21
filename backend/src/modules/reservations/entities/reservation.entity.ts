@@ -10,14 +10,8 @@ import {
   type Relation,
 } from 'typeorm'
 import { TicketTierEntity } from '../../events/entities/ticket-tier.entity.ts'
-
-/**
- * Statuses that are stored. EXPIRED is never written: a HELD row whose `expires_at` has passed
- * is expired, and the API derives that at read time.
- */
-export const RESERVATION_STATUSES = ['HELD', 'CONFIRMED', 'CANCELLED'] as const
-
-export type ReservationStatus = (typeof RESERVATION_STATUSES)[number]
+import { RESERVATION_STATUSES } from '../constants/reservations.constants.ts'
+import type { ReservationStatus } from '../types/reservations.types.ts'
 
 const statusList = RESERVATION_STATUSES.map((status) => `'${status}'`).join(
   ', ',
