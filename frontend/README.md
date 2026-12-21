@@ -29,17 +29,21 @@ once the backend is healthy, and forwards `/api/*` to `API_PROXY_TARGET` (`http:
 
 ## Layout
 
-| Path                         | What it holds                                                    |
-| ---------------------------- | ---------------------------------------------------------------- |
-| `src/api/`                   | API types (the backend contract), RTK Query endpoints, errors    |
-| `src/app/`                   | Store, routes, layout, not-found and error pages, theme          |
-| `src/features/events/`       | Events list and detail pages, event card, availability total     |
-| `src/features/reservations/` | Reservation page, reserve and cancel dialogs, countdown, schema  |
-| `src/lib/`                   | Date and price formatting                                        |
-| `test/`                      | Tests mirroring `src/`, MSW handlers and fixtures, render helper |
+| Path                         | What it holds                                                                   |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| `src/api/`                   | API types (the backend contract), RTK Query endpoints, errors, idempotency keys |
+| `src/app/`                   | Store, routes, layout, not-found and error pages, theme                         |
+| `src/features/events/`       | Events list and detail pages, event card, availability total                    |
+| `src/features/reservations/` | Reservation page, reserve and cancel dialogs, countdown, schema                 |
+| `src/lib/`                   | Date and price formatting                                                       |
+| `test/`                      | Tests mirroring `src/`, MSW handlers and fixtures, render helper                |
 
 Each feature splits its files by kind, creating only the folders it uses: `pages/` (routed screens),
 `components/`, `hooks/`, `validation/` (zod schemas) and `utils/` (pure functions).
+
+Every file in `src/` has a test at the same path under `test/`, except three with no behavior of
+their own: `api/types.ts` (types only), `main.tsx` (mounts `<App>`, which is tested) and
+`vite-env.d.ts` (type declarations).
 
 Dates of events are shown in UTC, because the API has no venue time zone; the hold's expiry is shown
 in the browser's local time (DECISIONS #16). Tests run with `TZ=UTC`.
@@ -61,4 +65,6 @@ Each scenario from the assessment and the test that proves it (all under `test/f
 Beyond the list: a 409 on reserve refreshes availability and caps the quantity at the new value, a
 410 or an "already confirmed" 409 on confirm shows the reservation's real state, the countdown
 reaching zero re-checks with the server, loading and error-with-retry states on every page, an
-empty events list, and not-found pages for an unknown event or reservation.
+empty events list, not-found pages for an unknown event or reservation, and a reserve retried after
+a lost response re-sending the same `Idempotency-Key`, so it gets the same hold back (DECISIONS
+#14).
