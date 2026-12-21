@@ -28,10 +28,13 @@ retried confirm or the reconciler writes it, normally within a minute (see #4).
 ## 2. Reservation state machine and expiry
 
 **Decision:** Stored statuses are `HELD`, `CONFIRMED` and `CANCELLED`. Expiry is derived, never
-written: a hold is active iff `status = 'HELD' AND expires_at > now()`, evaluated by PostgreSQL's
-clock inside the same statement that reads or changes the row. `EXPIRED` is a read-time status for
-a `HELD` row past `expires_at`, returned by `GET /reservations/:id` (#11). Every transition
-is a conditional `UPDATE`, so only an active hold can move.
+written: a hold is active iff `status = 'HELD'` and `expires_at` is later than PostgreSQL's clock.
+Which reading of the clock depends on the statement: confirm and cancel use `clock_timestamp()`,
+the time their check actually runs, including the re-check after a row-lock wait; the reserve
+check and the new hold's expiry use `statement_timestamp()`, taken after the tier lock is granted;
+single-statement reads use `now()`. `EXPIRED` is a read-time status for a `HELD` row past
+`expires_at`, returned by `GET /reservations/:id` (#11). Every transition is a conditional
+`UPDATE`, so only an active hold can move.
 
 | Request \ state | Active hold | Expired hold | `CONFIRMED`          | `CANCELLED`      | Missing |
 | --------------- | ----------- | ------------ | -------------------- | ---------------- | ------- |
@@ -39,8 +42,11 @@ is a conditional `UPDATE`, so only an active hold can move.
 | Cancel          | 200         | 409          | 409                  | 200 (idempotent) | 404     |
 
 **Why:** No lag window: an expired hold stops counting toward availability, and can no longer be
-confirmed, at the exact instant it expires, on every API instance. One boundary rule (`>`) is used
-everywhere. Cancel is a soft delete (the row is kept), so a cancelled reservation stays
+confirmed, from the instant it expires, on every API instance. One boundary rule (`>`) is used
+everywhere. A confirm and a reserve on the same tier never overlap (#3), and a confirm reads the
+clock only once it holds the tier, so once a reserve has treated a hold as released, no confirm can
+commit it. A confirm whose check ran just before expiry still commits, holding the tier until it
+does, and the reserve that waited for it then counts the sale. Cancel is a soft delete (the row is kept), so a cancelled reservation stays
 distinguishable from a missing one.
 
 **Responses the spec leaves open:** cancelling a `CANCELLED` reservation returns 200, so a retried
@@ -60,10 +66,15 @@ forbid them and its seed dates are in the past; production would reject them.
 **Decision:** `POST /reservations` runs one transaction: lock the tier row
 (`SELECT … FOR UPDATE`, filtered by the event so a tier can't be booked under another event), sum
 confirmed sales plus active holds for that tier, then insert the hold with the tier's current price
-or return 409 with `available` and `requested`.
+or return 409 with `available` and `requested`. A confirm takes a share lock on the same tier row
+(`FOR SHARE`) before its guarded `UPDATE` (#4).
 
 **Why:** Reservations on the same tier serialize on one row lock, so the check and the insert act as
-one step; different tiers don't block each other. This relies on READ COMMITTED (PostgreSQL's
+one step; different tiers don't block each other. Without the confirm's share lock, a confirm that
+checked a hold just before it expired could commit just after, while a reserve that had already
+stopped counting that hold took its tickets: an oversell at the expiry boundary. With it, a confirm
+and a reserve on one tier take turns; confirms share the lock, so they don't queue behind each
+other. This relies on READ COMMITTED (PostgreSQL's
 default): the sum is a new statement, read after the lock is granted, so it sees every hold the
 previous lock holder committed. Under REPEATABLE READ the snapshot could predate the wait and the
 check could oversell.
@@ -73,23 +84,30 @@ expired holds would have to give tickets back, which needs a job, and a lagging 
 taken when they aren't. SERIALIZABLE with retries — correct, but adds retry logic for no gain at
 this scale.
 
-**Risks / limitations:** All reservations for one tier queue behind one lock: fine here, a hot spot
-under very high traffic. Verified by tests that fire 25 concurrent requests at a 5-seat tier
-(exactly 5 succeed) and mixed quantities at a 7-seat tier; both fail when the lock is removed. The
+**Risks / limitations:** All reservations for one tier queue behind one lock, and confirms make them
+wait too: fine here, a hot spot under very high traffic. Verified by tests that fire 25 concurrent
+requests at a 5-seat tier (exactly 5 succeed) and mixed quantities at a 7-seat tier; both fail when
+the lock is removed. Two tests hold a lock across a hold's expiry to pin the boundary: a confirm in
+flight racing a new reserve (exactly one gets the single ticket; without the share lock both
+succeed), and a confirm that only gets the tier after expiry (410; with `now()` instead of
+`clock_timestamp()` it confirms an expired hold). The
 price is copied onto the reservation, so a confirm never charges a different price.
 
 ## 4. Confirm across PostgreSQL and MongoDB
 
 **Decision:** Confirm writes PostgreSQL first, then MongoDB:
 
-1. One guarded `UPDATE` (`status = 'HELD' AND expires_at > now()`) sets `CONFIRMED`, a new
-   `order_id` and `confirmed_at`. This statement is the sale.
+1. In one transaction: a share lock on the tier (#3), then one guarded `UPDATE`
+   (`status = 'HELD' AND expires_at > clock_timestamp()`) that sets `CONFIRMED`, a new `order_id`
+   and `confirmed_at`. This statement is the sale.
 2. Insert the order document with `_id = order_id`. A duplicate-key error on `_id` means it was
    already written.
 3. Set `order_synced_at`.
 
 If the `UPDATE` matches no row, a read explains why (404, 410 or 409). A 409 for an already
-confirmed reservation runs steps 2–3 again and returns the existing order in `details.order`.
+confirmed reservation tries steps 2–3 again and returns the existing order in `details.order`,
+built from PostgreSQL; if MongoDB fails during that retry, the failure is logged and the answer is
+still the 409 with the order.
 
 **Why:** There is no transaction across the two databases, so the write order decides what a crash
 leaves behind. Writing PostgreSQL first means a crash can only leave a sale without its order
@@ -103,7 +121,8 @@ the first response gets its order back with the 409 that the spec requires.
   next confirm attempt, or the reconciler, writes the order with `confirmedAt` taken from
   PostgreSQL (the sale time, not the repair time). Covered by tests.
 - MongoDB rejects the write after step 1: the client gets a 500, the sale stands, and a retry or
-  the reconciler completes it. Covered by tests that make the real insert fail.
+  the reconciler completes it. A retry while MongoDB is still failing gets the 409 with the order,
+  and the document is written later. Covered by tests that make the real insert fail.
 - Two confirms at once: the second waits on the row lock, re-checks the `WHERE`, matches nothing
   and returns 409 with the same order. Ten concurrent confirms produce one 200 and one document.
 - Confirm racing cancel: exactly one wins; the loser gets 409, and an order exists iff the
@@ -116,7 +135,7 @@ fails — the undo can fail too, and it would release tickets that were sold.
 **Reconciliation:** a timer inside the API re-runs steps 2–3 for sales with
 `order_synced_at IS NULL` that were confirmed more than 30 seconds ago, in batches of 100, every 30
 seconds. Each run is scheduled when the previous one ends, so runs never overlap; a sale that fails
-is logged and retried on the next run without blocking the others. Shutdown waits for a run in
+is logged and retried on the next run without blocking the rest of its batch. Shutdown waits for a run in
 progress before closing the databases. `npm run reconcile` runs it once, for manual use or an
 external scheduler.
 
@@ -129,7 +148,9 @@ but duplicate work. Production would claim rows with `FOR UPDATE SKIP LOCKED` or
 single worker. A 500 for a sale that did happen is honest but can confuse a client; a retry returns
 409 with the order. The reconciler only looks at `order_synced_at`: an order document deleted by
 hand after it was marked synced is not rewritten; that would need a periodic comparison of both
-stores.
+stores. Batches take the oldest pending sales first, so 100 or more sales that fail every time
+would keep newer ones from being reached; a failure counter or backoff column would fix that, and
+such failures are logged on every run.
 
 ## 5. Invariants enforced by the database
 
@@ -158,7 +179,9 @@ an oversized body 413, and anything unexpected a logged, generic 500.
   410 on confirm and 409 on cancel.
 - An unknown event, or a tier that doesn't belong to the event, in the `POST /reservations` body is
   404 (`EVENT_NOT_FOUND`, `TIER_NOT_FOUND`); a malformed id there is 400. A malformed reservation id
-  in the URL is 404: it can't match any reservation.
+  in the URL is 404: it can't match any reservation. A URL id that isn't even valid
+  percent-encoding (`/events/%E0`) fails in the router before any controller runs; it is also a
+  404, with the generic `NOT_FOUND` code.
 
 **Why:** The frontend reads one shape and branches on `code`, so "sold out" and "already confirmed"
 are told apart without parsing messages. A missing event can't be fixed by editing the form, so it
@@ -236,7 +259,9 @@ drifts unless expiry also writes, which brings back the sweeper. A query per tie
 N+1 queries.
 
 **Risks / limitations:** The listing scans every counted reservation on each request; at large
-scale it would need caching or a maintained counter reconciled against this query. The number is a
+scale it would need caching or a maintained counter reconciled against this query. The listing
+clamps availability at 0 (`GREATEST`), so an oversell, which the reserve lock prevents, would show
+there as "sold out" rather than a negative number; the reserve check doesn't clamp. The number is a
 snapshot: it can change before the user reserves, and the reserve check (#3) is what decides.
 
 ## 11. `GET /reservations/:id`, an endpoint the spec doesn't list

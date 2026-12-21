@@ -52,8 +52,8 @@ entity, generate a migration, review its SQL, and add the class to `src/migratio
   one at a time against them; `useTestDatabases()` (`test/helpers/databases.ts`) reseeds
   PostgreSQL and empties `orders` before every test. They don't touch the docker-compose databases.
 
-`test/` mirrors `src/`: every controller, service, model, entity and utility has a test file at the
-same path. Controllers are tested over HTTP through the real app and databases (they only parse,
+`test/` mirrors `src/`: every controller, router, service, model, entity, DTO with logic and utility
+has a test file at the same path. Controllers are tested over HTTP through the real app and databases (they only parse,
 call the service and respond, so a mocked service would test nothing); services are called
 directly and checked for the typed errors the error handler relies on.
 
@@ -61,7 +61,12 @@ directly and checked for the typed errors the error handler relies on.
 | ------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `modules/events/controllers/events.controller.ts`             | `…/events/controllers/events.controller.int.test.ts`               |
 | `modules/events/services/events.service.ts`                   | `…/events/services/events.service.int.test.ts`                     |
+| `modules/events/routers/events.router.ts`                     | `…/events/routers/events.router.test.ts` (wiring only)             |
+| `modules/events/dtos/event-id.dto.ts`                         | `…/events/dtos/event-id.dto.test.ts`                               |
+| `modules/events/entities/event.entity.ts`                     | `…/events/entities/event.entity.int.test.ts`                       |
+| `modules/events/entities/ticket-tier.entity.ts`               | `…/events/entities/ticket-tier.entity.int.test.ts`                 |
 | `modules/reservations/controllers/reservations.controller.ts` | `…/reservations/controllers/reservations.controller.int.test.ts`   |
+| `modules/reservations/routers/reservations.router.ts`         | `…/reservations/routers/reservations.router.test.ts` (wiring only) |
 | `modules/reservations/services/reservations.service.ts`       | `…/reservations/services/reservations.service.int.test.ts`         |
 | `modules/reservations/services/availability.ts`               | `…/reservations/services/availability.int.test.ts`                 |
 | `modules/reservations/services/order-reconciler.ts`           | `…/reservations/services/order-reconciler.int.test.ts`             |
@@ -71,12 +76,15 @@ directly and checked for the typed errors the error handler relies on.
 | `modules/orders/services/orders.service.ts`                   | `…/orders/services/orders.service.int.test.ts`                     |
 | `modules/orders/models/order.model.ts`                        | `…/orders/models/order.model.int.test.ts`                          |
 | `shared/http/error-handler.ts`, `app-error.ts`, `parse-id.ts` | `shared/http/*.test.ts`                                            |
-| `shared/db/data-source.ts`, `mongo.ts`                        | `shared/db/*.int.test.ts` (migrations: revert, re-apply, no drift) |
+| `shared/db/data-source.ts`, `mongo.ts`, `migrations/*`        | `shared/db/*.int.test.ts` (migrations: revert, re-apply, no drift) |
 | `config/env.ts`, `seed/*`, `app.ts`                           | `config/env.test.ts`, `seed/*.test.ts`, `app.test.ts`              |
 
-`…` is `modules`. Not tested on their own: routers (one line per route, exercised by every
-controller test), DTO files that only declare types, the event and ticket-tier entities (covered by
-the migration drift test and every query), and `server.ts` (startup wiring, checked by hand).
+`…` is `modules`. Router tests check only which controller each method and path reaches; what the
+route does is covered by the controller's HTTP tests. Without a test file of their own: DTO files
+that only declare types (`event.dto.ts`, `reservation.dto.ts`, `order.dto.ts`, checked by the
+compiler), and `server.ts`, the process entry point (connect, listen, start the reconciler, shut
+down on SIGTERM). Its pieces are tested separately; the process as a whole was checked in Docker:
+startup with a database down, `docker stop`, and a `kill -9` mid-confirm.
 
 ### Required scenarios
 
