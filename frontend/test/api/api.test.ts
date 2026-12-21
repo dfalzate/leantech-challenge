@@ -1,9 +1,19 @@
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from '#src/api/api.ts'
-import type { CreateReservationRequest, EventDto } from '#src/api/types.ts'
+import type {
+  CreateReservationRequest,
+  EventDto,
+  OrderDto,
+} from '#src/api/types.ts'
 import { type AppStore, makeStore } from '#src/app/store.ts'
-import { API_URL, buildReservation, events } from '../msw/fixtures.ts'
+import {
+  API_URL,
+  buildOrder,
+  buildReservation,
+  CANCELLED_MESSAGE,
+  events,
+} from '../msw/fixtures.ts'
 import { apiError } from '../msw/handlers.ts'
 import { server } from '../msw/server.ts'
 
@@ -125,7 +135,7 @@ describe('api', () => {
       ),
       http.post(`${API_URL}/reservations/res-1/confirm`, () => {
         confirmed = true
-        return HttpResponse.json({ id: 'ord-1' })
+        return HttpResponse.json<OrderDto>(buildOrder(buildReservation()))
       }),
     )
     const store = makeStore()
@@ -149,7 +159,7 @@ describe('api', () => {
     server.use(
       http.delete(`${API_URL}/reservations/res-1`, () => {
         state.available += 2
-        return HttpResponse.json({ message: 'Reservation cancelled' })
+        return HttpResponse.json({ message: CANCELLED_MESSAGE })
       }),
     )
     const store = makeStore()

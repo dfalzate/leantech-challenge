@@ -7,6 +7,10 @@ import type {
 
 export const API_URL = 'http://localhost/api'
 
+/** DELETE /reservations/:id message, as the backend sends it (CANCELLED_MESSAGE). */
+export const CANCELLED_MESSAGE =
+  'Reservation cancelled; the held tickets are available again'
+
 function tier(
   id: string,
   name: string,

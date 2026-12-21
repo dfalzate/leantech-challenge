@@ -112,7 +112,10 @@ export interface ApiError {
     message: string
     /** Present on VALIDATION_ERROR: one message per invalid field. */
     fields?: Record<string, string>
-    /** Present on INSUFFICIENT_AVAILABILITY and RESERVATION_ALREADY_CONFIRMED. */
+    /**
+     * Present on INSUFFICIENT_AVAILABILITY, and on RESERVATION_ALREADY_CONFIRMED
+     * from confirm (the existing order). A cancel's 409 carries none.
+     */
     details?: ApiErrorDetails
   }
 }
