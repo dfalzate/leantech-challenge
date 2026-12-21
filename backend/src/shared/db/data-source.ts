@@ -4,6 +4,7 @@ import { EventEntity } from '../../modules/events/entities/event.entity.ts'
 import { TicketTierEntity } from '../../modules/events/entities/ticket-tier.entity.ts'
 import { ReservationEntity } from '../../modules/reservations/entities/reservation.entity.ts'
 import { migrations } from '../../migrations/index.ts'
+import { logger } from '../logging/logger.ts'
 
 /**
  * The application's only PostgreSQL DataSource, also loaded by the TypeORM CLI
@@ -27,6 +28,6 @@ export const dataSource = new DataSource({
   migrationsRun: false,
   // TypeORM's default handler logs at "warn", which is silent with logging off
   poolErrorHandler: (error: Error) => {
-    console.error(`PostgreSQL pool error: ${error.message}`)
+    logger.error({ err: error }, 'PostgreSQL pool error')
   },
 })

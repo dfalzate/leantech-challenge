@@ -17,7 +17,6 @@ describe('startOrderReconciler', () => {
   useTestDatabases()
 
   it('reconciles on a timer until stopped', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => {})
     const id = await unsyncedSale()
 
     const stop = startOrderReconciler({ intervalMs: 20 })

@@ -4,6 +4,7 @@ import { OrderModel } from './modules/orders/models/order.model.ts'
 import { startOrderReconciler } from './modules/reservations/services/order-reconciler.ts'
 import { dataSource } from './shared/db/data-source.ts'
 import { connectMongo, disconnectMongo } from './shared/db/mongo.ts'
+import { logger } from './shared/logging/logger.ts'
 
 const env = loadEnv()
 
@@ -18,7 +19,7 @@ function errorMessage(error: unknown): string {
 
 /** Logs why startup failed, closes whatever was opened and exits with code 1. */
 async function abortStartup(message: string): Promise<never> {
-  console.error(message)
+  logger.fatal(message)
   await Promise.allSettled([dataSource.destroy(), disconnectMongo()])
   process.exit(1)
 }
@@ -33,19 +34,19 @@ await dataSource
       `PostgreSQL connection to ${postgresTarget} failed: ${errorMessage(error)}`,
     ),
   )
-console.log(`PostgreSQL connected to ${postgresTarget}`)
+logger.info(`PostgreSQL connected to ${postgresTarget}`)
 
 if (await dataSource.showMigrations()) {
   await abortStartup(
     'PostgreSQL has pending migrations: run `npm run migration:run` first',
   )
 }
-console.log('PostgreSQL migrations are up to date')
+logger.info('PostgreSQL migrations are up to date')
 
 const mongo = await connectMongo(mongoUrl(env)).catch((error: unknown) =>
   abortStartup(`MongoDB connection failed: ${errorMessage(error)}`),
 )
-console.log(`MongoDB connected to ${mongo.host}:${mongo.port}/${mongo.name}`)
+logger.info(`MongoDB connected to ${mongo.host}:${mongo.port}/${mongo.name}`)
 
 // The reservationId unique index must exist before the first order is written
 await OrderModel.init().catch((error: unknown) =>
@@ -60,14 +61,14 @@ const server = app.listen(env.BACKEND_PORT, (error) => {
     )
     return
   }
-  console.log(`API listening on http://localhost:${env.BACKEND_PORT}`)
+  logger.info(`API listening on http://localhost:${env.BACKEND_PORT}`)
 })
 
 // Writes MongoDB orders that a confirm left unwritten (crash or MongoDB failure)
 const stopReconciler = startOrderReconciler()
 
 function shutdown(signal: NodeJS.Signals): void {
-  console.log(`${signal} received, shutting down`)
+  logger.info(`${signal} received, shutting down`)
   server.close(() => {
     // Let a reconcile run in progress finish before its databases close
     void stopReconciler().then(() =>

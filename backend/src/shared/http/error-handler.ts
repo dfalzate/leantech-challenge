@@ -1,5 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler, Response } from 'express'
+import type { Logger } from 'pino'
 import { ZodError } from 'zod'
+import { logger } from '../logging/logger.ts'
 import { AppError, type ErrorCode } from './app-error.ts'
 
 /** The single error shape of the API. Mirrored by `ApiError` in frontend/src/api/types.ts. */
@@ -20,7 +22,7 @@ export const notFoundHandler: RequestHandler = (req, res) => {
   })
 }
 
-export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof AppError) {
     send(res, err.status, {
       code: err.code,
@@ -55,7 +57,9 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     return
   }
 
-  console.error(err)
+  // req.log carries the request id (request-logger.ts); apps without that middleware use the root logger
+  const log: Logger = (req as { log?: Logger }).log ?? logger
+  log.error({ err }, 'Unhandled error')
   send(res, 500, { code: 'INTERNAL_ERROR', message: 'Unexpected error' })
 }
 

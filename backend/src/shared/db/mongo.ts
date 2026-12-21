@@ -1,4 +1,5 @@
 import mongoose, { type Connection } from 'mongoose'
+import { logger } from '../logging/logger.ts'
 
 /** True while we close the connection on purpose, so that isn't reported as a lost connection. */
 let closing = false
@@ -14,13 +15,13 @@ export async function connectMongo(url: string): Promise<Connection> {
   })
 
   connection.on('disconnected', () => {
-    if (!closing) console.error('MongoDB connection lost, retrying')
+    if (!closing) logger.warn('MongoDB connection lost, retrying')
   })
   connection.on('reconnected', () => {
-    console.log('MongoDB reconnected')
+    logger.info('MongoDB reconnected')
   })
   connection.on('error', (error: Error) => {
-    console.error(`MongoDB error: ${error.message}`)
+    logger.error({ err: error }, 'MongoDB error')
   })
 
   return connection

@@ -496,3 +496,32 @@ other; a larger codebase would move the shared pieces into their own module. The
 between files is `EventEntity` ↔ `TicketTierEntity` (the two sides of one relation): it is safe
 under ESM because the decorators reference the other class through `() => …` and the properties
 are typed `Relation<…>`, so neither class is read while the other module is still loading.
+
+## 21. Structured logs without customer data
+
+**Decision:** The API logs JSON lines with pino. `pino-http` writes one line per request when its
+response finishes (method, path, status, duration) under a request id, which is returned in
+`X-Request-Id` and bound to `req.log`, so the error handler's log of a 500 carries the same id. A
+client's `X-Request-Id` is kept only if it matches `[\w.-]{1,128}`. 4xx log at `info`, 5xx at
+`error`; `/health` is not logged. Errors are serialized from an allow-list: type, message, stack,
+SQLSTATE `code`, `constraint`, `table`, `column` and the SQL `query`, which holds `$n` placeholders.
+
+**Why:** The first version logged whole error objects with `console.error`, and a TypeORM
+`QueryFailedError` carries the query `parameters` and the driver's `detail` ("Failing row contains
+(…)"): a failed insert wrote the customer's name and email to the logs. An allow-list stays safe
+when a library adds a field; a deny-list would leak it. `pino-http` replaces a custom `err`
+serializer with its own unless it is passed again, which is why `createRequestLogger` passes it;
+a test feeds a request whose error carries the customer's email and checks that no log line
+contains it. A request id ties a 500 to the request that caused it, and a sold-out 409 is an
+expected answer, not an error.
+
+**Alternatives considered:** Keeping `console` and logging only `name` and `message` — fixes the
+leak but leaves no per-request line and no correlation. pino's `redact` paths — a deny-list, so a
+new field would leak. Winston — slower, and nothing here needs its transports.
+
+**Risks / limitations:** Error messages are kept, and PostgreSQL puts the offending value in some of
+them (an invalid uuid, for instance); the inputs that reach SQL are validated first, so those are
+ids, not personal data. The request line logs the URL with its query string, so a future query
+parameter with personal data would be logged. The id is not sent on to MongoDB or PostgreSQL, and
+the reconciler's lines have none. Shipping, retention and alerting are left to the platform that
+collects stdout.

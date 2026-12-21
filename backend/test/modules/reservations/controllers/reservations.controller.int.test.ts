@@ -2,6 +2,7 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { OrderModel } from '#src/modules/orders/models/order.model.ts'
 import { CANCELLED_MESSAGE } from '#src/modules/reservations/constants/reservations.constants.ts'
+import { logger } from '#src/shared/logging/logger.ts'
 import { countsAgainstCapacity } from '#src/modules/reservations/services/availability.ts'
 import { dataSource } from '#src/shared/db/data-source.ts'
 import { useTestDatabases } from '../../../helpers/databases.ts'
@@ -425,7 +426,6 @@ describe('reservations controller', () => {
       })
 
       it('keeps the sale when the MongoDB write fails, and a retry completes it', async () => {
-        vi.spyOn(console, 'error').mockImplementation(() => {})
         const id = await hold()
         const blocker = await blockOrderFor(id)
 
@@ -446,7 +446,7 @@ describe('reservations controller', () => {
       })
 
       it('still answers 409 with the order while MongoDB keeps failing', async () => {
-        const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const logged = vi.spyOn(logger, 'error')
         const id = await hold()
         await confirmInPostgresOnly(id)
         const { order_id: orderId } = await stored(id)
@@ -463,6 +463,7 @@ describe('reservations controller', () => {
         })
         expect((await stored(id)).order_synced_at).toBeNull()
         expect(logged).toHaveBeenCalledWith(
+          expect.objectContaining({ reservationId: id }),
           expect.stringContaining('the reconciler will retry'),
         )
       })

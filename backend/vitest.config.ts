@@ -5,6 +5,10 @@ export default defineConfig({
   oxc: { decorator: { legacy: true, emitDecoratorMetadata: true } },
   test: {
     environment: 'node',
+    // The logger reads LOG_LEVEL at import; tests that check logging spy on it or pass their own stream
+    env: { LOG_LEVEL: 'silent' },
+    // Spies (e.g. on the logger) end with their test
+    restoreMocks: true,
     projects: [
       {
         extends: true,

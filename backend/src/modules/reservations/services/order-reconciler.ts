@@ -1,6 +1,7 @@
 import { loadEnv, mongoUrl } from '../../../config/env.ts'
 import { dataSource } from '../../../shared/db/data-source.ts'
 import { connectMongo, disconnectMongo } from '../../../shared/db/mongo.ts'
+import { logger } from '../../../shared/logging/logger.ts'
 import { OrderModel } from '../../orders/models/order.model.ts'
 import { RECONCILE_INTERVAL_MS } from '../constants/reservations.constants.ts'
 import type {
@@ -29,8 +30,7 @@ export function startOrderReconciler(
     running = reconcilePendingOrders(options.graceSeconds)
       .then(logResult)
       .catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error)
-        console.error(`Order reconcile run failed: ${reason}`)
+        logger.error({ err: error }, 'Order reconcile run failed')
       })
       .finally(() => {
         if (!stopped) timer = setTimeout(tick, intervalMs)
@@ -48,7 +48,7 @@ export function startOrderReconciler(
 
 function logResult({ synced, failed }: ReconcileResult): void {
   if (synced > 0 || failed > 0) {
-    console.log(`Order reconcile: ${synced} written, ${failed} failed`)
+    logger.info({ synced, failed }, 'Order reconcile run finished')
   }
 }
 
@@ -60,7 +60,7 @@ if (import.meta.main) {
   try {
     await OrderModel.init()
     const { synced, failed } = await reconcilePendingOrders()
-    console.log(`Order reconcile: ${synced} written, ${failed} failed`)
+    logger.info({ synced, failed }, 'Order reconcile run finished')
     if (failed > 0) process.exitCode = 1
   } finally {
     await Promise.allSettled([dataSource.destroy(), disconnectMongo()])

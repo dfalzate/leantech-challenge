@@ -1,6 +1,7 @@
 import { EventEntity } from '../modules/events/entities/event.entity.ts'
 import { TicketTierEntity } from '../modules/events/entities/ticket-tier.entity.ts'
 import { dataSource } from '../shared/db/data-source.ts'
+import { logger } from '../shared/logging/logger.ts'
 import { seedEvents } from './seed-data.ts'
 
 export interface SeedResult {
@@ -61,9 +62,7 @@ if (import.meta.main) {
   await dataSource.initialize()
   try {
     const result = await seedDatabase()
-    console.log(
-      `Seed complete: ${result.eventsInserted} events and ${result.tiersInserted} tiers inserted`,
-    )
+    logger.info(result, 'Seed complete')
   } finally {
     await dataSource.destroy()
   }

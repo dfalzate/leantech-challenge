@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { OrderModel } from '#src/modules/orders/models/order.model.ts'
 import { CANCELLED_MESSAGE } from '#src/modules/reservations/constants/reservations.constants.ts'
 import {
@@ -220,7 +220,6 @@ describe('reservations service', () => {
     })
 
     it('keeps going when one sale fails, and retries it on the next run', async () => {
-      vi.spyOn(console, 'error').mockImplementation(() => {})
       const blocked = await hold()
       await confirmInPostgresOnly(blocked, 120)
       const healthy = await hold()

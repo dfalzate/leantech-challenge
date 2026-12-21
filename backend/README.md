@@ -45,6 +45,18 @@ stop` triggers the graceful shutdown.
 The schema is owned by migrations in `src/migrations` (`synchronize` is off). After changing an
 entity, generate a migration, review its SQL, and add the class to `src/migrations/index.ts`.
 
+## Logs
+
+The API writes one JSON object per line to stdout (pino): startup and shutdown, database connection
+changes, reconciler runs that did something, and one line per request (method, path, status,
+duration; `/health` is skipped). Each request gets an id, returned in `X-Request-Id` and carried
+by every line logged while handling it; a well-formed `X-Request-Id` from the client is kept. 4xx
+responses log at `info` and 5xx at `error`. Bodies, headers and error values are never logged: an
+error keeps its type, message, stack, SQLSTATE code, constraint, table and the SQL with its `$n`
+placeholders, not the parameters or PostgreSQL's "Failing row contains" detail. `LOG_LEVEL`
+(default `info`) sets the volume; tests run with `silent`. For readable local output, pipe through
+`npx pino-pretty`.
+
 ## Tests
 
 - **Unit** (`test/**/*.test.ts`): no external services.
@@ -58,27 +70,28 @@ has a test file at the same path. Controllers are tested over HTTP through the r
 call the service and respond, so a mocked service would test nothing); services are called
 directly and checked for the typed errors the error handler relies on.
 
-| Source (`src/`)                                               | Test (`test/`)                                                     |
-| ------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `modules/events/controllers/events.controller.ts`             | `…/events/controllers/events.controller.int.test.ts`               |
-| `modules/events/services/events.service.ts`                   | `…/events/services/events.service.int.test.ts`                     |
-| `modules/events/routers/events.router.ts`                     | `…/events/routers/events.router.test.ts` (wiring only)             |
-| `modules/events/dtos/event-id.dto.ts`                         | `…/events/dtos/event-id.dto.test.ts`                               |
-| `modules/events/entities/event.entity.ts`                     | `…/events/entities/event.entity.int.test.ts`                       |
-| `modules/events/entities/ticket-tier.entity.ts`               | `…/events/entities/ticket-tier.entity.int.test.ts`                 |
-| `modules/reservations/controllers/reservations.controller.ts` | `…/reservations/controllers/reservations.controller.int.test.ts`   |
-| `modules/reservations/routers/reservations.router.ts`         | `…/reservations/routers/reservations.router.test.ts` (wiring only) |
-| `modules/reservations/services/reservations.service.ts`       | `…/reservations/services/reservations.service.int.test.ts`         |
-| `modules/reservations/services/availability.ts`               | `…/reservations/services/availability.int.test.ts`                 |
-| `modules/reservations/services/order-reconciler.ts`           | `…/reservations/services/order-reconciler.int.test.ts`             |
-| `modules/reservations/dtos/create-reservation.dto.ts`         | `…/reservations/dtos/create-reservation.dto.test.ts`               |
-| `modules/reservations/dtos/reservation-id.dto.ts`             | `…/reservations/dtos/reservation-id.dto.test.ts`                   |
-| `modules/reservations/entities/reservation.entity.ts`         | `…/reservations/entities/reservation.entity.int.test.ts`           |
-| `modules/orders/services/orders.service.ts`                   | `…/orders/services/orders.service.int.test.ts`                     |
-| `modules/orders/models/order.model.ts`                        | `…/orders/models/order.model.int.test.ts`                          |
-| `shared/http/error-handler.ts`, `app-error.ts`, `parse-id.ts` | `shared/http/*.test.ts`                                            |
-| `shared/db/data-source.ts`, `mongo.ts`, `migrations/*`        | `shared/db/*.int.test.ts` (migrations: revert, re-apply, no drift) |
-| `config/env.ts`, `seed/*`, `app.ts`                           | `config/env.test.ts`, `seed/*.test.ts`, `app.test.ts`              |
+| Source (`src/`)                                                                    | Test (`test/`)                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `modules/events/controllers/events.controller.ts`                                  | `…/events/controllers/events.controller.int.test.ts`               |
+| `modules/events/services/events.service.ts`                                        | `…/events/services/events.service.int.test.ts`                     |
+| `modules/events/routers/events.router.ts`                                          | `…/events/routers/events.router.test.ts` (wiring only)             |
+| `modules/events/dtos/event-id.dto.ts`                                              | `…/events/dtos/event-id.dto.test.ts`                               |
+| `modules/events/entities/event.entity.ts`                                          | `…/events/entities/event.entity.int.test.ts`                       |
+| `modules/events/entities/ticket-tier.entity.ts`                                    | `…/events/entities/ticket-tier.entity.int.test.ts`                 |
+| `modules/reservations/controllers/reservations.controller.ts`                      | `…/reservations/controllers/reservations.controller.int.test.ts`   |
+| `modules/reservations/routers/reservations.router.ts`                              | `…/reservations/routers/reservations.router.test.ts` (wiring only) |
+| `modules/reservations/services/reservations.service.ts`                            | `…/reservations/services/reservations.service.int.test.ts`         |
+| `modules/reservations/services/availability.ts`                                    | `…/reservations/services/availability.int.test.ts`                 |
+| `modules/reservations/services/order-reconciler.ts`                                | `…/reservations/services/order-reconciler.int.test.ts`             |
+| `modules/reservations/dtos/create-reservation.dto.ts`                              | `…/reservations/dtos/create-reservation.dto.test.ts`               |
+| `modules/reservations/dtos/reservation-id.dto.ts`                                  | `…/reservations/dtos/reservation-id.dto.test.ts`                   |
+| `modules/reservations/entities/reservation.entity.ts`                              | `…/reservations/entities/reservation.entity.int.test.ts`           |
+| `modules/orders/services/orders.service.ts`                                        | `…/orders/services/orders.service.int.test.ts`                     |
+| `modules/orders/models/order.model.ts`                                             | `…/orders/models/order.model.int.test.ts`                          |
+| `shared/http/error-handler.ts`, `app-error.ts`, `parse-id.ts`, `request-logger.ts` | `shared/http/*.test.ts`                                            |
+| `shared/logging/logger.ts`                                                         | `shared/logging/logger.test.ts`                                    |
+| `shared/db/data-source.ts`, `mongo.ts`, `migrations/*`                             | `shared/db/*.int.test.ts` (migrations: revert, re-apply, no drift) |
+| `config/env.ts`, `seed/*`, `app.ts`                                                | `config/env.test.ts`, `seed/*.test.ts`, `app.test.ts`              |
 
 `…` is `modules`. Router tests check only which controller each method and path reaches; what the
 route does is covered by the controller's HTTP tests. Each module keeps its named values in

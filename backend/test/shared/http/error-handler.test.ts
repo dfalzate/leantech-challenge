@@ -1,6 +1,6 @@
 import express from 'express'
 import request from 'supertest'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import {
   ConflictError,
@@ -22,12 +22,7 @@ function buildApp(route: express.RequestHandler) {
 }
 
 describe('errorHandler', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
   it('maps unexpected errors to a generic 500 without leaking the message', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     const app = buildApp(() => {
       throw new Error('connection string with secrets')
     })
@@ -42,7 +37,6 @@ describe('errorHandler', () => {
   })
 
   it('catches errors thrown from async handlers', async () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
     const app = buildApp(async () => {
       throw new Error('async failure')
     })

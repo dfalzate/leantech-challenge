@@ -3,6 +3,7 @@ import { TicketTierEntity } from '../../events/entities/ticket-tier.entity.ts'
 import type { OrderDto } from '../../orders/dtos/order.dto.ts'
 import { saveOrder } from '../../orders/services/orders.service.ts'
 import { dataSource } from '../../../shared/db/data-source.ts'
+import { logger } from '../../../shared/logging/logger.ts'
 import {
   ConflictError,
   GoneError,
@@ -165,9 +166,9 @@ async function confirmFailure(id: string): Promise<Error> {
       try {
         await syncOrder(sale)
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error)
-        console.error(
-          `Order write failed for confirmed reservation ${id}; the reconciler will retry: ${reason}`,
+        logger.error(
+          { err: error, reservationId: id },
+          'Order write failed for a confirmed reservation; the reconciler will retry',
         )
       }
       return new ConflictError(
@@ -363,9 +364,9 @@ export async function reconcilePendingOrders(
       result.synced++
     } catch (error) {
       result.failed++
-      const reason = error instanceof Error ? error.message : String(error)
-      console.error(
-        `Order reconcile failed for reservation ${sale.id}: ${reason}`,
+      logger.error(
+        { err: error, reservationId: sale.id },
+        'Order reconcile failed for a reservation',
       )
     }
   }
