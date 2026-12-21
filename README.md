@@ -31,6 +31,43 @@ The backend starts only after `migrate` succeeds, so the first `up` on a clean m
 migrated and seeded. Running it again is safe: no migrations are pending and the seed skips existing
 rows. `docker compose down -v` removes the data.
 
+## Environment variables
+
+Nothing has to be set: `docker compose up --build` works with the defaults. Docker Compose and the
+packages use the same names. Compose reads them from the shell or a root `.env`; to run a package
+with npm, copy its `.env.example` to `.env`. Only the `.env.example` files are committed.
+
+### Backend
+
+| Variable            | Default       | Inside Docker | What it sets                                          |
+| ------------------- | ------------- | ------------- | ----------------------------------------------------- |
+| `POSTGRES_HOST`     | `localhost`   | `postgres`    | PostgreSQL host                                       |
+| `POSTGRES_PORT`     | `5433`        | `5432`        | PostgreSQL port (in Docker, the port on your machine) |
+| `POSTGRES_USER`     | `tickets`     | same          | PostgreSQL user, created by the container             |
+| `POSTGRES_PASSWORD` | `tickets`     | same          | That user's password                                  |
+| `POSTGRES_DB`       | `tickets`     | same          | PostgreSQL database, created by the container         |
+| `MONGO_HOST`        | `localhost`   | `mongo`       | MongoDB host (no authentication)                      |
+| `MONGO_PORT`        | `27017`       | `27017`       | MongoDB port (in Docker, the port on your machine)    |
+| `MONGO_DB`          | `tickets`     | `tickets`     | MongoDB database                                      |
+| `BACKEND_PORT`      | `3000`        | `3000`        | API port (in Docker, the port on your machine)        |
+| `NODE_ENV`          | `development` | `production`  | `development`, `test` or `production`                 |
+
+Defaults are the `.env.example` values, which reach the databases compose publishes. With npm, all
+but `BACKEND_PORT` and `NODE_ENV` are required: `src/config/env.ts` validates them when any backend
+command starts and names each missing or invalid one. After changing the PostgreSQL user, password
+or database, run `docker compose down -v` (it deletes the data): the container applies them only
+when its volume is created. They are local development credentials (DECISIONS #19). Tests don't
+read `.env`; they point at Testcontainers databases.
+
+### Frontend
+
+| Variable            | Default                 | Inside Docker         | What it sets                                               |
+| ------------------- | ----------------------- | --------------------- | ---------------------------------------------------------- |
+| `API_PROXY_TARGET`  | `http://localhost:3000` | `http://backend:3000` | Backend that Vite forwards `/api/*` to                     |
+| `VITE_API_BASE_URL` | `/api`                  | `/api`                | Base URL of every API call, fixed into the bundle at build |
+
+A value in the shell takes precedence over `frontend/.env`. The frontend is published on port 5173.
+
 ## API
 
 | Method and path                  | Success                                      | Errors                                                                                      |
