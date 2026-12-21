@@ -466,3 +466,33 @@ one order per sale. If PostgreSQL goes down while the API runs, requests fail fa
 orchestrator stop routing traffic. When PostgreSQL is down at startup, the API exits and the restart
 policy retries until it is back. Credentials are development defaults overridable through
 environment variables; production would use a secrets store.
+
+## 20. Project structure and layering
+
+**Decision:** The backend is split by feature (`src/modules/{events,reservations,orders}`), each
+with only the layers it uses: routers → controllers (parse the input, call one service, respond) →
+services (rules and data access) → TypeORM entities or Mongoose models. Orders has no HTTP surface,
+so it has no controller or router. Shared code lives in `src/shared/{http,db}`. There is no
+repository layer: services hold their SQL. The frontend is split the same way: `src/api` (the one
+RTK Query API), `src/app` (store, routes, layout), `src/features/{events,reservations}` and
+`src/lib` (formatting).
+
+**Why:** The guarantees live in a few SQL statements whose order matters: the tier lock, the sum
+and the insert of a reserve in one transaction (#3); the tier lock and the guarded `UPDATE` of a
+confirm; the guarded `UPDATE` of a cancel (#2, #4). A repository would split them into generic
+methods that invite the read-then-check-then-write bug, and mocking it in service
+tests would test nothing; the services are covered by integration tests against real databases
+instead (#8). Folders by feature keep a change to one flow in one place.
+
+**Alternatives considered:** A repository per entity — more files, and the rules that prevent
+overselling would hide behind methods like `findTier` and `insertReservation`. Folders by layer
+(`controllers/`, `services/`) — every feature change touches five folders. Modules that talk only
+through facades — a boundary three modules don't need.
+
+**Risks / limitations:** Rules and SQL share a file, so a rule can't be unit-tested without a
+database. Modules import each other directly: reservations uses the events entities and the orders
+service, and events uses the availability rule from reservations, so the two modules depend on each
+other; a larger codebase would move the shared pieces into their own module. The only import cycle
+between files is `EventEntity` ↔ `TicketTierEntity` (the two sides of one relation): it is safe
+under ESM because the decorators reference the other class through `() => …` and the properties
+are typed `Relation<…>`, so neither class is read while the other module is still loading.
