@@ -277,7 +277,12 @@ function SummaryRow({
       <Typography component="dt" color="text.secondary" sx={{ minWidth: 130 }}>
         {label}
       </Typography>
-      <Typography component="dd" sx={{ m: 0 }}>
+      {/* A flex item won't shrink below its longest word by default, and an email has no
+          spaces: without this, a long one runs past the card on a phone. */}
+      <Typography
+        component="dd"
+        sx={{ m: 0, minWidth: 0, overflowWrap: 'anywhere' }}
+      >
         {children}
       </Typography>
     </Stack>

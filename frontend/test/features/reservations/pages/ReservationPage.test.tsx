@@ -70,6 +70,20 @@ describe('ReservationPage', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('09:59')
   })
 
+  // jsdom has no layout, so this pins the styles; the overflow itself was checked at 375px.
+  it('lets a long email wrap instead of running past the card', async () => {
+    const email = `${'a'.repeat(60)}@example.com`
+    serveReservation(
+      buildReservation({ customer: { name: 'Ana Pérez', email } }),
+    )
+    renderPage()
+
+    expect(await screen.findByText(email)).toHaveStyle({
+      minWidth: '0',
+      overflowWrap: 'anywhere',
+    })
+  })
+
   it('confirms the order and shows its id and confirmed status', async () => {
     const state = serveReservation(buildReservation())
     let confirmCalls = 0
