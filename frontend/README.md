@@ -33,10 +33,13 @@ once the backend is healthy, and forwards `/api/*` to `API_PROXY_TARGET` (`http:
 | ---------------------------- | ---------------------------------------------------------------- |
 | `src/api/`                   | API types (the backend contract), RTK Query endpoints, errors    |
 | `src/app/`                   | Store, routes, layout, not-found and error pages, theme          |
-| `src/features/events/`       | Events list and event detail pages                               |
-| `src/features/reservations/` | Reserve dialog and its schema, reservation page, countdown hook  |
+| `src/features/events/`       | Events list and detail pages, event card, availability total     |
+| `src/features/reservations/` | Reservation page, reserve and cancel dialogs, countdown, schema  |
 | `src/lib/`                   | Date and price formatting                                        |
 | `test/`                      | Tests mirroring `src/`, MSW handlers and fixtures, render helper |
+
+Each feature splits its files by kind, creating only the folders it uses: `pages/` (routed screens),
+`components/`, `hooks/`, `validation/` (zod schemas) and `utils/` (pure functions).
 
 Dates of events are shown in UTC, because the API has no venue time zone; the hold's expiry is shown
 in the browser's local time (DECISIONS #16). Tests run with `TZ=UTC`.

@@ -8,10 +8,10 @@ import {
   Typography,
 } from '@mui/material'
 import type { ReactNode } from 'react'
-import { useGetEventsQuery } from '../../api/api.ts'
-import { getApiError } from '../../api/errors.ts'
-import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
-import { EventCard } from './EventCard.tsx'
+import { useGetEventsQuery } from '../../../api/api.ts'
+import { getApiError } from '../../../api/errors.ts'
+import { RefreshErrorAlert } from '../../../app/RefreshErrorAlert.tsx'
+import { EventCard } from '../components/EventCard.tsx'
 
 export function EventsListPage() {
   // Refetch on every visit: coming back from an event page must not show

@@ -3,7 +3,7 @@ import {
   EMAIL_MAX_LENGTH,
   makeReservationSchema,
   NAME_MAX_LENGTH,
-} from '#src/features/reservations/reservationSchema.ts'
+} from '#src/features/reservations/validation/reservationSchema.ts'
 
 const valid = {
   quantity: 2,

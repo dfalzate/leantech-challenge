@@ -15,14 +15,14 @@ import {
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
-import { useCreateReservationMutation } from '../../api/api.ts'
-import { type ApiErrorInfo, getApiError } from '../../api/errors.ts'
-import type { TierDto } from '../../api/types.ts'
-import { formatPrice } from '../../lib/format.ts'
+import { useCreateReservationMutation } from '../../../api/api.ts'
+import { type ApiErrorInfo, getApiError } from '../../../api/errors.ts'
+import type { TierDto } from '../../../api/types.ts'
+import { formatPrice } from '../../../lib/format.ts'
 import {
   makeReservationSchema,
   type ReservationFormValues,
-} from './reservationSchema.ts'
+} from '../validation/reservationSchema.ts'
 
 interface ReserveDialogProps {
   eventId: string

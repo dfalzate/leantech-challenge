@@ -6,7 +6,7 @@ import {
   DialogContentText,
   DialogTitle,
 } from '@mui/material'
-import type { ReservationDto } from '../../api/types.ts'
+import type { ReservationDto } from '../../../api/types.ts'
 
 interface CancelReservationDialogProps {
   open: boolean

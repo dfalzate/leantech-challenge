@@ -7,9 +7,9 @@ import {
   Typography,
 } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import type { EventDto } from '../../api/types.ts'
-import { formatEventDate } from '../../lib/format.ts'
-import { totalAvailable } from './eventAvailability.ts'
+import type { EventDto } from '../../../api/types.ts'
+import { formatEventDate } from '../../../lib/format.ts'
+import { totalAvailable } from '../utils/eventAvailability.ts'
 
 interface EventCardProps {
   event: EventDto

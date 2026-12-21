@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { CancelReservationDialog } from '#src/features/reservations/CancelReservationDialog.tsx'
-import { buildReservation } from '../../msw/fixtures.ts'
+import { CancelReservationDialog } from '#src/features/reservations/components/CancelReservationDialog.tsx'
+import { buildReservation } from '../../../msw/fixtures.ts'
 
 function renderDialog(reservation = buildReservation()) {
   const onKeep = vi.fn()

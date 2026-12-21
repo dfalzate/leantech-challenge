@@ -16,17 +16,21 @@ import {
   useCancelReservationMutation,
   useConfirmReservationMutation,
   useGetReservationQuery,
-} from '../../api/api.ts'
-import { getApiError } from '../../api/errors.ts'
-import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
+} from '../../../api/api.ts'
+import { getApiError } from '../../../api/errors.ts'
+import { RefreshErrorAlert } from '../../../app/RefreshErrorAlert.tsx'
 import type {
   ApiErrorCode,
   ReservationDto,
   ReservationStatus,
-} from '../../api/types.ts'
-import { formatCountdown, formatPrice, formatTime } from '../../lib/format.ts'
-import { CancelReservationDialog } from './CancelReservationDialog.tsx'
-import { useCountdown } from './useCountdown.ts'
+} from '../../../api/types.ts'
+import {
+  formatCountdown,
+  formatPrice,
+  formatTime,
+} from '../../../lib/format.ts'
+import { CancelReservationDialog } from '../components/CancelReservationDialog.tsx'
+import { useCountdown } from '../hooks/useCountdown.ts'
 
 const STATUS_CHIP: Record<
   ReservationStatus,

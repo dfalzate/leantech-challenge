@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { totalAvailable } from '#src/features/events/eventAvailability.ts'
-import { events } from '../../msw/fixtures.ts'
+import { totalAvailable } from '#src/features/events/utils/eventAvailability.ts'
+import { events } from '../../../msw/fixtures.ts'
 
 describe('totalAvailable', () => {
   it('adds the availability of every tier', () => {

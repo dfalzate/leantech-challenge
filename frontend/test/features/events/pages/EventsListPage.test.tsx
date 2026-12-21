@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import { makeStore } from '#src/app/store.ts'
-import { EventsListPage } from '#src/features/events/EventsListPage.tsx'
-import { API_URL, events } from '../../msw/fixtures.ts'
-import { apiError } from '../../msw/handlers.ts'
-import { server } from '../../msw/server.ts'
-import { renderWithProviders } from '../../utils/render.tsx'
+import { EventsListPage } from '#src/features/events/pages/EventsListPage.tsx'
+import { API_URL, events } from '../../../msw/fixtures.ts'
+import { apiError } from '../../../msw/handlers.ts'
+import { server } from '../../../msw/server.ts'
+import { renderWithProviders } from '../../../utils/render.tsx'
 
 describe('EventsListPage', () => {
   it('renders one card per event from the store', async () => {

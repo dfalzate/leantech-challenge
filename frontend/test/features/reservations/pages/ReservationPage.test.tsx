@@ -3,16 +3,16 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReservationDto } from '#src/api/types.ts'
-import { ReservationPage } from '#src/features/reservations/ReservationPage.tsx'
+import { ReservationPage } from '#src/features/reservations/pages/ReservationPage.tsx'
 import {
   API_URL,
   buildOrder,
   buildReservation,
   CANCELLED_MESSAGE,
-} from '../../msw/fixtures.ts'
-import { apiError } from '../../msw/handlers.ts'
-import { server } from '../../msw/server.ts'
-import { renderWithProviders } from '../../utils/render.tsx'
+} from '../../../msw/fixtures.ts'
+import { apiError } from '../../../msw/handlers.ts'
+import { server } from '../../../msw/server.ts'
+import { renderWithProviders } from '../../../utils/render.tsx'
 
 const RESERVATION_URL = `${API_URL}/reservations/res-1`
 const confirmedReservation = buildReservation({

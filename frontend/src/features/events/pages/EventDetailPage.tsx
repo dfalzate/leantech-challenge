@@ -9,12 +9,12 @@ import {
 } from '@mui/material'
 import { useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
-import { useGetEventQuery } from '../../api/api.ts'
-import { getApiError } from '../../api/errors.ts'
-import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
-import type { EventDto, TierDto } from '../../api/types.ts'
-import { formatEventDate, formatPrice } from '../../lib/format.ts'
-import { ReserveDialog } from '../reservations/ReserveDialog.tsx'
+import { useGetEventQuery } from '../../../api/api.ts'
+import { getApiError } from '../../../api/errors.ts'
+import { RefreshErrorAlert } from '../../../app/RefreshErrorAlert.tsx'
+import type { EventDto, TierDto } from '../../../api/types.ts'
+import { formatEventDate, formatPrice } from '../../../lib/format.ts'
+import { ReserveDialog } from '../../reservations/components/ReserveDialog.tsx'
 
 export function EventDetailPage() {
   const { id = '' } = useParams()

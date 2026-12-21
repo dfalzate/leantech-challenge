@@ -4,11 +4,11 @@ import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 import type { EventDto } from '#src/api/types.ts'
 import { makeStore } from '#src/app/store.ts'
-import { EventDetailPage } from '#src/features/events/EventDetailPage.tsx'
-import { API_URL, events } from '../../msw/fixtures.ts'
-import { apiError } from '../../msw/handlers.ts'
-import { server } from '../../msw/server.ts'
-import { renderWithProviders } from '../../utils/render.tsx'
+import { EventDetailPage } from '#src/features/events/pages/EventDetailPage.tsx'
+import { API_URL, events } from '../../../msw/fixtures.ts'
+import { apiError } from '../../../msw/handlers.ts'
+import { server } from '../../../msw/server.ts'
+import { renderWithProviders } from '../../../utils/render.tsx'
 
 const comedy = events.find((event) => event.id === 'evt-comedy')!
 

@@ -1,8 +1,8 @@
 import { screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { EventCard } from '#src/features/events/EventCard.tsx'
-import { events } from '../../msw/fixtures.ts'
-import { renderWithProviders } from '../../utils/render.tsx'
+import { EventCard } from '#src/features/events/components/EventCard.tsx'
+import { events } from '../../../msw/fixtures.ts'
+import { renderWithProviders } from '../../../utils/render.tsx'
 
 const summer = events[0]!
 

@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
 import type { TierDto } from '#src/api/types.ts'
-import { ReserveDialog } from '#src/features/reservations/ReserveDialog.tsx'
-import { API_URL, buildReservation } from '../../msw/fixtures.ts'
-import { apiError } from '../../msw/handlers.ts'
-import { server } from '../../msw/server.ts'
-import { renderWithProviders } from '../../utils/render.tsx'
+import { ReserveDialog } from '#src/features/reservations/components/ReserveDialog.tsx'
+import { API_URL, buildReservation } from '../../../msw/fixtures.ts'
+import { apiError } from '../../../msw/handlers.ts'
+import { server } from '../../../msw/server.ts'
+import { renderWithProviders } from '../../../utils/render.tsx'
 
 const frontRow: TierDto = {
   id: 'tier-comedy-front',

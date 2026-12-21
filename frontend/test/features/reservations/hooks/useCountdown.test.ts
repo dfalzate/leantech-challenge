@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useCountdown } from '#src/features/reservations/useCountdown.ts'
+import { useCountdown } from '#src/features/reservations/hooks/useCountdown.ts'
 
 const NOW = new Date('2026-12-19T18:00:00.000Z')
 
