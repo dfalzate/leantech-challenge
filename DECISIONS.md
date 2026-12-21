@@ -156,7 +156,9 @@ such failures are logged on every run.
 
 **Decision:** CHECK constraints on `reservations`: `status IN ('HELD', 'CONFIRMED', 'CANCELLED')`;
 `(status = 'CONFIRMED') = (order_id IS NOT NULL AND confirmed_at IS NOT NULL)`; `order_synced_at`
-only on a confirmed row; positive quantity, non-negative price. `order_id` is unique.
+only on a confirmed row; an idempotency key only together with its request hash
+(`ck_reservations_idempotency_pair`, #22); positive quantity, non-negative price. `order_id` is
+unique, and so is a non-null idempotency key (`ux_reservations_idempotency_key`).
 
 **Why:** A bug in the service layer can't store a sale without an order id, or void a sale: when the
 cancel guard was removed in a test, the database rejected the cancel of a confirmed reservation
@@ -172,7 +174,8 @@ which it does.
 
 **Decision:** One error shape for every endpoint: `{ error: { code, message, fields?, details? } }`.
 Services throw typed errors (404, 409, 410); a Zod failure becomes 400 `VALIDATION_ERROR` with one
-message per field; one Express error handler writes every error response. Malformed JSON is 400,
+message per field; one module (`error-handler.ts`) writes every error response: the Express error
+handler, plus the 404 for unknown routes. Malformed JSON is 400,
 an oversized body 413, and anything unexpected a logged, generic 500.
 
 - `code` names the reservation's state, the HTTP status follows the spec: `RESERVATION_EXPIRED` is
@@ -266,9 +269,10 @@ snapshot: it can change before the user reserves, and the reserve check (#3) is 
 
 ## 11. `GET /reservations/:id`, an endpoint the spec doesn't list
 
-**Decision:** Added `GET /reservations/:id`, returning the same shape as `POST /reservations` plus
-the current status (`HELD`, `CONFIRMED`, `CANCELLED` or the derived `EXPIRED`) and
-`order: { id, status } | null`. A missing or malformed id is 404.
+**Decision:** Added `GET /reservations/:id`, returning the same shape as `POST /reservations`, with
+`status` showing the current state (`HELD`, `CONFIRMED`, `CANCELLED` or the derived `EXPIRED`) and
+`order: { id, status }` set once the reservation is confirmed (`null` before). A missing or
+malformed id is 404.
 
 **Why:** The reservation page (`/reservations/:id`) must survive a reload or a shared link; without
 this endpoint it could only show data kept in client memory from the create response. `order` is
@@ -481,10 +485,13 @@ environment variables; production would use a secrets store.
 **Decision:** The backend is split by feature (`src/modules/{events,reservations,orders}`), each
 with only the layers it uses: routers → controllers (parse the input, call one service, respond) →
 services (rules and data access) → TypeORM entities or Mongoose models. Orders has no HTTP surface,
-so it has no controller or router. Shared code lives in `src/shared/{http,db}`. There is no
-repository layer: services hold their SQL. The frontend is split the same way: `src/api` (the one
-RTK Query API), `src/app` (store, routes, layout), `src/features/{events,reservations}` and
-`src/lib` (formatting).
+so it has no controller or router. Next to those layers, a module keeps its request and response
+contracts in `dtos/`, and its internal types and constants in `types/` and `constants/`. Shared
+code lives in `src/shared/{http,db,logging}`. There is no repository layer: services hold their
+SQL. The frontend is split the same way: `src/api` (the one RTK Query API, the API types and
+errors), `src/app` (store, routes, layout, shared pages and alerts),
+`src/features/{events,reservations}` (each with `pages`, `components` and, where needed, `hooks`,
+`validation` and `utils`) and `src/lib` (formatting).
 
 **Why:** The guarantees live in a few SQL statements whose order matters: the tier lock, the sum
 and the insert of a reserve in one transaction (#3); the tier lock and the guarded `UPDATE` of a
@@ -502,9 +509,11 @@ through facades — a boundary three modules don't need.
 database. Modules import each other directly: reservations uses the events entities and the orders
 service, and events uses the availability rule from reservations, so the two modules depend on each
 other; a larger codebase would move the shared pieces into their own module. The only import cycle
-between files is `EventEntity` ↔ `TicketTierEntity` (the two sides of one relation): it is safe
-under ESM because the decorators reference the other class through `() => …` and the properties
-are typed `Relation<…>`, so neither class is read while the other module is still loading.
+that exists at runtime is `EventEntity` ↔ `TicketTierEntity` (the two sides of one relation): it
+is safe under ESM because the decorators reference the other class through `() => …` and the
+properties are typed `Relation<…>`, so neither class is read while the other module is still
+loading. `reservation.dto.ts` and `reservations.types.ts` also import each other, but only with
+`import type`, which TypeScript erases from the compiled code.
 
 ## 21. Structured logs without customer data
 
@@ -538,12 +547,13 @@ collects stdout.
 ## 22. Idempotent reserve with an optional Idempotency-Key
 
 **Decision:** `POST /reservations` accepts an optional `Idempotency-Key` header (1–255 printable
-ASCII characters). The key and a SHA-256 of the validated body are stored on the reservation, under
-a partial unique index. A retry with the same key and body gets the reservation the key created:
-201, the same `Location`, `Idempotent-Replayed: true`, and the reservation as it is now (it may be
-CONFIRMED or EXPIRED by then). The same key with a different body is a 409
-`IDEMPOTENCY_KEY_REUSED` that reveals nothing about the first request. Without a key the endpoint
-behaves as before.
+ASCII characters, no spaces; anything else is a 400 on that header). The key and a SHA-256 of the
+validated body are stored on the reservation, under a partial unique index. A retry with the same
+key and body gets the reservation the key created: 201, the same `Location`, `Idempotent-Replayed:
+true`, and the reservation as it is now (it may be CONFIRMED or EXPIRED by then). The same key with
+a different body is a 409 `IDEMPOTENCY_KEY_REUSED` that reveals nothing about the first request; the
+event and tier are checked first, so if the new body names an unknown event or tier the answer is
+that 404. Without a key the endpoint behaves as before.
 
 **Why:** A client that loses the response to a reserve and retries would create a second hold. It
 can't oversell (it goes through the same lock and check, #3), but it blocks tickets other buyers

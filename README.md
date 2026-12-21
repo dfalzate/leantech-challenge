@@ -39,25 +39,26 @@ with npm, copy its `.env.example` to `.env`. Only the `.env.example` files are c
 
 ### Backend
 
-| Variable            | Default       | Inside Docker | What it sets                                          |
-| ------------------- | ------------- | ------------- | ----------------------------------------------------- |
-| `POSTGRES_HOST`     | `localhost`   | `postgres`    | PostgreSQL host                                       |
-| `POSTGRES_PORT`     | `5433`        | `5432`        | PostgreSQL port (in Docker, the port on your machine) |
-| `POSTGRES_USER`     | `tickets`     | same          | PostgreSQL user, created by the container             |
-| `POSTGRES_PASSWORD` | `tickets`     | same          | That user's password                                  |
-| `POSTGRES_DB`       | `tickets`     | same          | PostgreSQL database, created by the container         |
-| `MONGO_HOST`        | `localhost`   | `mongo`       | MongoDB host (no authentication)                      |
-| `MONGO_PORT`        | `27017`       | `27017`       | MongoDB port (in Docker, the port on your machine)    |
-| `MONGO_DB`          | `tickets`     | `tickets`     | MongoDB database                                      |
-| `BACKEND_PORT`      | `3000`        | `3000`        | API port (in Docker, the port on your machine)        |
-| `NODE_ENV`          | `development` | `production`  | `development`, `test` or `production`                 |
+| Variable            | Default       | Inside Docker | What it sets                                             |
+| ------------------- | ------------- | ------------- | -------------------------------------------------------- |
+| `POSTGRES_HOST`     | `localhost`   | `postgres`    | PostgreSQL host                                          |
+| `POSTGRES_PORT`     | `5433`        | `5432`        | PostgreSQL port (in Docker, the port on your machine)    |
+| `POSTGRES_USER`     | `tickets`     | same          | PostgreSQL user, created by the container                |
+| `POSTGRES_PASSWORD` | `tickets`     | same          | That user's password                                     |
+| `POSTGRES_DB`       | `tickets`     | same          | PostgreSQL database, created by the container            |
+| `MONGO_HOST`        | `localhost`   | `mongo`       | MongoDB host (no authentication)                         |
+| `MONGO_PORT`        | `27017`       | `27017`       | MongoDB port (in Docker, the port on your machine)       |
+| `MONGO_DB`          | `tickets`     | `tickets`     | MongoDB database                                         |
+| `BACKEND_PORT`      | `3000`        | `3000`        | API port (in Docker, the port on your machine)           |
+| `NODE_ENV`          | `development` | `production`  | `development`, `test` or `production`                    |
+| `LOG_LEVEL`         | `info`        | `info`        | Log volume: `debug`, `info`, `warn`, `error` or `silent` |
 
 Defaults are the `.env.example` values, which reach the databases compose publishes. With npm, all
-but `BACKEND_PORT` and `NODE_ENV` are required: `src/config/env.ts` validates them when any backend
-command starts and names each missing or invalid one. After changing the PostgreSQL user, password
-or database, run `docker compose down -v` (it deletes the data): the container applies them only
-when its volume is created. They are local development credentials (DECISIONS #19). Tests don't
-read `.env`; they point at Testcontainers databases.
+but `BACKEND_PORT`, `NODE_ENV` and `LOG_LEVEL` are required: `src/config/env.ts` validates them when
+any backend command starts and names each missing or invalid one. After changing the PostgreSQL
+user, password or database, run `docker compose down -v` (it deletes the data): the container
+applies them only when its volume is created. They are local development credentials (DECISIONS
+#19). Tests don't read `.env`; they point at Testcontainers databases.
 
 ### Frontend
 
@@ -70,18 +71,19 @@ A value in the shell takes precedence over `frontend/.env`. The frontend is publ
 
 ## API
 
-| Method and path                  | Success                                                                          | Errors                                                                                                                              |
-| -------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /events`                    | 200, events with tiers and live availability                                     | —                                                                                                                                   |
-| `GET /events/:id`                | 200, one event                                                                   | 404                                                                                                                                 |
-| `POST /reservations`             | 201, a 10-minute hold; a retry with the same `Idempotency-Key` gets the same one | 400 per field, 404 event or tier, 409 not enough tickets (with `available` and `requested`) or the key reused with a different body |
-| `POST /reservations/:id/confirm` | 200, the order                                                                   | 404, 409 already confirmed (with the order) or cancelled, 410 expired                                                               |
-| `DELETE /reservations/:id`       | 200, releases the hold                                                           | 404, 409 confirmed or expired                                                                                                       |
-| `GET /reservations/:id`          | 200, the reservation and its current status                                      | 404                                                                                                                                 |
+| Method and path                  | Success                                                                          | Errors                                                                                                                                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /events`                    | 200, events with tiers and live availability                                     | —                                                                                                                                                                                                                   |
+| `GET /events/:id`                | 200, one event                                                                   | 404                                                                                                                                                                                                                 |
+| `POST /reservations`             | 201, a 10-minute hold; a retry with the same `Idempotency-Key` gets the same one | 400 per field (including a malformed `Idempotency-Key`) or malformed JSON, 413 body too large, 404 event or tier, 409 not enough tickets (with `available` and `requested`) or the key reused with a different body |
+| `POST /reservations/:id/confirm` | 200, the order                                                                   | 404, 409 already confirmed (with the order) or cancelled, 410 expired                                                                                                                                               |
+| `DELETE /reservations/:id`       | 200, releases the hold                                                           | 404, 409 confirmed or expired                                                                                                                                                                                       |
+| `GET /reservations/:id`          | 200, the reservation and its current status                                      | 404                                                                                                                                                                                                                 |
 
 `GET /reservations/:id` isn't in the assignment; the reservation page needs it to survive a reload
-(DECISIONS #11). `POST /reservations` takes an optional `Idempotency-Key` header (DECISIONS #22). Every error has the shape `{ "error": { "code", "message", "fields?", "details?" } }`.
-Money is in integer cents and times are ISO 8601 in UTC.
+(DECISIONS #11). `POST /reservations` takes an optional `Idempotency-Key` header (DECISIONS #22).
+Every error has the shape `{ "error": { "code", "message", "fields?", "details?" } }`. Money is in
+integer cents and times are ISO 8601 in UTC.
 
 ```bash
 curl -s localhost:3000/events
@@ -95,9 +97,10 @@ curl -s -X POST localhost:3000/reservations -H 'Content-Type: application/json' 
   expired, read from PostgreSQL in one query. A confirmed reservation is the sale.
 - **No overselling:** a reservation locks its tier row, sums what is taken and inserts the hold in
   one transaction, so concurrent requests for one tier take turns (DECISIONS #3).
-- **Expiry needs no job:** a hold counts only while `expires_at > now()` on the database clock. An
-  expired hold stops counting, can't be confirmed (410) and reads as `EXPIRED`, with nothing written
-  to the row (DECISIONS #2).
+- **Expiry needs no job:** a hold counts only while `expires_at` is later than the database clock
+  (read when each check actually runs, so a request that waited for a lock judges expiry after the
+  wait). An expired hold stops counting, can't be confirmed (410) and reads as `EXPIRED`, with
+  nothing written to the row (DECISIONS #2).
 - **Confirm spans two databases:** PostgreSQL first (one guarded update is the sale and fixes the
   order id), then the MongoDB order. A crash or MongoDB failure in between leaves a sale without its
   document, which a retried confirm or a reconciler running every 30 seconds writes, exactly once
