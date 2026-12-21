@@ -23,6 +23,10 @@ export const HOLD_MINUTES = 10
  * This relies on READ COMMITTED (PostgreSQL's default): each statement takes a fresh snapshot, so
  * the sum, read after the lock is granted, sees the holds committed by whoever held the lock
  * before. Under REPEATABLE READ the snapshot would predate the wait and the check could oversell.
+ *
+ * Times use `statement_timestamp()`, not `now()`: `now()` is fixed when the transaction starts,
+ * before any wait for the lock, so it would count holds that expired during the wait and start the
+ * new hold's 10 minutes early.
  */
 export async function createReservation(
   input: CreateReservationInput,
@@ -48,7 +52,7 @@ export async function createReservation(
       .createQueryBuilder(ReservationEntity, 'r')
       .select('COALESCE(SUM(r.quantity), 0)::int', 'taken')
       .where('r.tier_id = :tierId', { tierId: tier.id })
-      .andWhere(countsAgainstCapacity('r'))
+      .andWhere(countsAgainstCapacity('r', 'statement_timestamp()'))
       .getRawOne()
     const available = tier.capacity - (counted?.taken ?? 0)
 
@@ -74,7 +78,8 @@ export async function createReservation(
         customerName: input.customerName,
         customerEmail: input.customerEmail,
         status: 'HELD',
-        expiresAt: () => `now() + make_interval(mins => ${HOLD_MINUTES})`,
+        expiresAt: () =>
+          `statement_timestamp() + make_interval(mins => ${HOLD_MINUTES})`,
       })
       // String form: TypeORM 1.1 ignores an array here and returns only its generated columns
       .returning('id, expires_at')
@@ -127,9 +132,17 @@ const SALE_COLUMNS = `
 /**
  * Confirms a hold and returns its order.
  *
- * 1. PostgreSQL: one guarded UPDATE moves HELD → CONFIRMED only if the hold has not expired, and
- *    assigns the order id and sale time. It is the sale; it either happens once or not at all.
- *    A concurrent confirm or cancel waits on the row lock, then re-checks the WHERE and gets no row.
+ * 1. PostgreSQL, in one transaction: take a share lock on the tier, then one guarded UPDATE moves
+ *    HELD → CONFIRMED only if the hold has not expired, and assigns the order id and sale time.
+ *    It is the sale; it either happens once or not at all. A concurrent confirm or cancel waits on
+ *    the row lock, then re-checks the WHERE and gets no row.
+ *
+ *    The tier lock and `clock_timestamp()` close the expiry boundary. A reserve locks the same tier
+ *    row exclusively, so a confirm and a reserve on one tier never overlap: whichever goes second
+ *    sees what the first committed. The expiry check reads the clock when it is evaluated,
+ *    including the re-check after a row-lock wait, so a confirm that started before the hold
+ *    expired can't commit it after a reserve has already treated the hold as released. Confirms
+ *    share the lock, so they don't queue behind each other.
  * 2. MongoDB: write the order document with `_id` = that order id (idempotent).
  * 3. PostgreSQL: stamp `order_synced_at`.
  *
@@ -138,17 +151,24 @@ const SALE_COLUMNS = `
  * steps 2–3 with the same order id, so the order is written exactly once.
  */
 export async function confirmReservation(id: string): Promise<OrderDto> {
-  // dataSource.query returns [rows, affectedCount] for an UPDATE
-  const [confirmed]: [SaleRow[], number] = await dataSource.query(
-    `UPDATE reservations r
-     SET status = 'CONFIRMED', order_id = uuidv7(), confirmed_at = now()
-     FROM ticket_tiers t JOIN events e ON e.id = t.event_id
-     WHERE r.id = $1 AND t.id = r.tier_id
-       AND r.status = 'HELD' AND r.expires_at > now()
-     RETURNING ${SALE_COLUMNS}`,
-    [id],
-  )
-  const sale = confirmed[0]
+  const sale = await dataSource.transaction(async (manager) => {
+    await manager.query(
+      `SELECT 1 FROM ticket_tiers t JOIN reservations r ON r.tier_id = t.id
+       WHERE r.id = $1 FOR SHARE OF t`,
+      [id],
+    )
+    // manager.query returns [rows, affectedCount] for an UPDATE
+    const [confirmed]: [SaleRow[], number] = await manager.query(
+      `UPDATE reservations r
+       SET status = 'CONFIRMED', order_id = uuidv7(), confirmed_at = clock_timestamp()
+       FROM ticket_tiers t JOIN events e ON e.id = t.event_id
+       WHERE r.id = $1 AND t.id = r.tier_id
+         AND r.status = 'HELD' AND r.expires_at > clock_timestamp()
+       RETURNING ${SALE_COLUMNS}`,
+      [id],
+    )
+    return confirmed[0]
+  })
   if (sale) return syncOrder(sale)
 
   throw await confirmFailure(id)
@@ -239,6 +259,7 @@ export const CANCELLED_MESSAGE =
  * Releases a hold. One guarded UPDATE moves HELD → CANCELLED only while the hold is still active,
  * so it can't undo a sale and can't race a confirm: whichever commits first wins, and the other
  * re-checks the WHERE after the row lock and matches nothing. The row is kept (soft cancel).
+ * `clock_timestamp()` makes that re-check judge expiry at the time it runs, as confirm does.
  * Cancelling an already cancelled reservation answers the same 200, so a retried DELETE is safe.
  */
 export async function cancelReservation(
@@ -247,7 +268,7 @@ export async function cancelReservation(
   // dataSource.query returns [rows, affectedCount] for an UPDATE
   const [, cancelled]: [unknown[], number] = await dataSource.query(
     `UPDATE reservations SET status = 'CANCELLED'
-     WHERE id = $1 AND status = 'HELD' AND expires_at > now()`,
+     WHERE id = $1 AND status = 'HELD' AND expires_at > clock_timestamp()`,
     [id],
   )
   if (cancelled === 1) return { message: CANCELLED_MESSAGE }

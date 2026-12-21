@@ -2,6 +2,7 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { OrderModel } from '#src/modules/orders/models/order.model.ts'
 import { CANCELLED_MESSAGE } from '#src/modules/reservations/services/reservations.service.ts'
+import { countsAgainstCapacity } from '#src/modules/reservations/services/availability.ts'
 import { dataSource } from '#src/shared/db/data-source.ts'
 import { useTestDatabases } from '../../../helpers/databases.ts'
 import {
@@ -328,6 +329,81 @@ describe('reservations controller', () => {
       )
       expect(orderIds.size).toBe(1)
       expect(await OrderModel.countDocuments()).toBe(1)
+    })
+
+    describe('at the expiry boundary', () => {
+      const sleep = (ms: number) =>
+        new Promise((resolve) => setTimeout(resolve, ms))
+
+      async function shortHold(tierId: string): Promise<string> {
+        const id = await hold({ tierId, quantity: 1 })
+        await dataSource.query(
+          `UPDATE reservations SET expires_at = now() + interval '600 milliseconds' WHERE id = $1`,
+          [id],
+        )
+        return id
+      }
+
+      async function taken(tierId: string): Promise<number> {
+        const [row]: { taken: number }[] = await dataSource.query(
+          `SELECT COALESCE(SUM(r.quantity), 0)::int AS taken FROM reservations r
+           WHERE r.tier_id = $1 AND ${countsAgainstCapacity('r')}`,
+          [tierId],
+        )
+        return row?.taken ?? 0
+      }
+
+      /** Opens a transaction that holds `sql`'s lock until the returned function is called. */
+      async function holdLock(sql: string, id: string) {
+        const runner = dataSource.createQueryRunner()
+        await runner.connect()
+        await runner.startTransaction()
+        await runner.query(sql, [id])
+        return async () => {
+          await runner.commitTransaction()
+          await runner.release()
+        }
+      }
+
+      it('never oversells when a confirm still in flight at expiry races a new reserve', async () => {
+        const tierId = await createTier(1)
+        const id = await shortHold(tierId)
+        // The confirm checks the hold before it expires, then waits on the row lock past expiry
+        const release = await holdLock(
+          'SELECT 1 FROM reservations WHERE id = $1 FOR UPDATE',
+          id,
+        )
+
+        const confirming = confirm(id).then((res) => res)
+        await sleep(900)
+        const reserving = reserve({ tierId, quantity: 1 }).then((res) => res)
+        await sleep(200)
+        await release()
+        const [confirmed, reserved] = await Promise.all([confirming, reserving])
+
+        // Exactly one of them gets the only ticket
+        expect([confirmed.status, reserved.status].sort()).toEqual([200, 409])
+        expect(await taken(tierId)).toBe(1)
+      })
+
+      it('judges expiry when the confirm gets the tier, not when the request arrived', async () => {
+        const tierId = await createTier(1)
+        const id = await shortHold(tierId)
+        // A reserve-like transaction holds the tier while the hold expires
+        const release = await holdLock(
+          'SELECT 1 FROM ticket_tiers WHERE id = $1 FOR UPDATE',
+          tierId,
+        )
+
+        const confirming = confirm(id).then((res) => res)
+        await sleep(900)
+        await release()
+        const confirmed = await confirming
+
+        expect(confirmed.status).toBe(410)
+        await reserve({ tierId, quantity: 1 }).expect(201)
+        expect(await taken(tierId)).toBe(1)
+      })
     })
 
     describe('recovery when PostgreSQL and MongoDB diverge', () => {
