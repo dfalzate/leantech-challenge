@@ -13,8 +13,8 @@ once the backend is healthy, and forwards `/api/*` to `API_PROXY_TARGET` (`http:
 
 1. Start the backend (see [`../backend/README.md`](../backend/README.md)) on http://localhost:3000.
 2. `npm install`, then `npm run dev`. The app runs on http://localhost:5173 and the dev server
-   forwards `/api/*` to `API_PROXY_TARGET`, or `http://localhost:3000` when unset, removing the
-   `/api` prefix.
+   forwards `/api/*` to `API_PROXY_TARGET` (from the shell or `.env`; copy `.env.example`), or
+   `http://localhost:3000` when unset, removing the `/api` prefix.
 
 | Command                | What it does                                   |
 | ---------------------- | ---------------------------------------------- |
