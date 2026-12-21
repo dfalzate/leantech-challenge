@@ -123,6 +123,131 @@ describe('ReserveDialog', () => {
     })
   })
 
+  describe('Idempotency-Key', () => {
+    const UUID_V4 =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+    // Answers each POST with the next response and records the keys sent.
+    function serveInOrder(...responses: (() => Response)[]) {
+      const keys: (string | null)[] = []
+      server.use(
+        http.post(`${API_URL}/reservations`, ({ request }) => {
+          keys.push(request.headers.get('Idempotency-Key'))
+          const respond = responses[keys.length - 1]
+          if (!respond) throw new Error('Unexpected extra POST /reservations')
+          return respond()
+        }),
+      )
+      return keys
+    }
+    const created = () =>
+      HttpResponse.json(buildReservation({ id: 'res-42' }), { status: 201 })
+
+    it.each([
+      ['a network error', () => HttpResponse.error()],
+      ['a 500', () => apiError(500, 'INTERNAL_ERROR', 'Internal server error')],
+    ])(
+      're-sends the same key after %s, so a hold already made comes back',
+      async (_label, firstResponse) => {
+        const keys = serveInOrder(firstResponse, created)
+        const { dialog, user } = renderDialog()
+
+        await fillForm(user)
+        await submit(user)
+        await within(dialog).findByRole('alert')
+        await submit(user)
+
+        expect(await screen.findByTestId('current-location')).toHaveTextContent(
+          '/reservations/res-42',
+        )
+        expect(keys).toHaveLength(2)
+        expect(keys[0]).toMatch(UUID_V4)
+        expect(keys[1]).toBe(keys[0])
+      },
+    )
+
+    it('uses a new key once the details change', async () => {
+      const keys = serveInOrder(() => HttpResponse.error(), created)
+      const { dialog, user } = renderDialog()
+
+      await fillForm(user)
+      await submit(user)
+      await within(dialog).findByRole('alert')
+      await user.type(screen.getByRole('textbox', { name: 'Name' }), ' Gómez')
+      await submit(user)
+
+      await screen.findByTestId('current-location')
+      expect(keys[1]).toMatch(UUID_V4)
+      expect(keys[1]).not.toBe(keys[0])
+    })
+
+    it('uses a new key after a definitive answer such as a 409', async () => {
+      const keys = serveInOrder(
+        () =>
+          apiError(409, 'INSUFFICIENT_AVAILABILITY', 'Not enough tickets', {
+            details: { available: 1, requested: 2 },
+          }),
+        created,
+      )
+      const { dialog, user } = renderDialog()
+
+      await fillForm(user)
+      await submit(user)
+      await within(dialog).findByRole('alert')
+      await submit(user)
+
+      await screen.findByTestId('current-location')
+      expect(keys[1]).not.toBe(keys[0])
+    })
+
+    it('explains a reused key and sends a new one on the next try', async () => {
+      const keys = serveInOrder(
+        () =>
+          apiError(
+            409,
+            'IDEMPOTENCY_KEY_REUSED',
+            'This Idempotency-Key was already used with a different request',
+          ),
+        created,
+      )
+      const { dialog, user } = renderDialog()
+
+      await fillForm(user)
+      await submit(user)
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'This reservation was already sent with other details. Press Reserve to send it again.',
+      )
+      await submit(user)
+      await screen.findByTestId('current-location')
+      expect(keys[1]).not.toBe(keys[0])
+    })
+
+    it('shows a rejected header as a general error, not under a field', async () => {
+      serveInOrder(() =>
+        apiError(400, 'VALIDATION_ERROR', 'Request validation failed', {
+          fields: {
+            'Idempotency-Key': 'Idempotency-Key must be 1-255 characters',
+          },
+        }),
+      )
+      const { dialog, user } = renderDialog()
+
+      await fillForm(user)
+      await submit(user)
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+        'Idempotency-Key must be 1-255 characters',
+      )
+      for (const name of ['Name', 'Email']) {
+        expect(screen.getByRole('textbox', { name })).toHaveAttribute(
+          'aria-invalid',
+          'false',
+        )
+      }
+    })
+  })
+
   it('explains a 409 with the current availability and the requested quantity', async () => {
     server.use(
       http.post(`${API_URL}/reservations`, () =>

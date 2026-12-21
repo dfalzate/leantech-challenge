@@ -342,16 +342,25 @@ server message under its field. A 409 shows "only N left, you asked for M" from 
 `details` and keeps the dialog open; because the event refetches (#12) and the dialog reads the tier
 from the latest data, the quantity cap updates at once (covered by a test).
 
+Each request carries an `Idempotency-Key` (#22): a random UUID tied to the request body. Sending
+the same body again reuses it; changing any field, or a 4xx answer, which created nothing, starts a
+new key. After a network error or a 5xx the hold may exist, so re-sending keeps the key and gets
+that hold back instead of a second one (covered by tests that fail when either rule is removed).
+
 **Why:** Fast feedback without a round trip, while the backend stays the only judge: it re-validates
 everything, and the tests show a message only the server knows landing under its field. Zod keeps
-the same validation language as the backend.
+the same validation language as the backend. The key exists because a lost response is
+indistinguishable from a failed request: without it, the natural retry would hold tickets twice.
 
 **Alternatives considered:** Formik + Yup — equivalent, but a second schema library next to the
-backend's Zod. A fixed cap read when the dialog opens — stale right after a 409.
+backend's Zod. A fixed cap read when the dialog opens — stale right after a 409. One key per
+dialog opening — a retry after lowering the quantity would reuse it with another body and get a
+409 `IDEMPOTENCY_KEY_REUSED`.
 
-**Risks / limitations:** The submit button is disabled while the request runs, which stops a double
-click but not a network-level retry: `POST /reservations` is not idempotent, so a retried request
-could create a second hold. Production would send an `Idempotency-Key`.
+**Risks / limitations:** The key lives only in the open dialog: closing it or reloading the page
+and reserving again sends a new key, so that retry can still create a second hold, which expires
+after 10 minutes if no one confirms it. `crypto.randomUUID` exists only on HTTPS or localhost, so
+the key falls back to `crypto.getRandomValues` when the app is opened over HTTP at another address.
 
 ## 15. Reservation page: a countdown that defers to the server
 

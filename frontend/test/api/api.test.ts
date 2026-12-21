@@ -90,6 +90,33 @@ describe('api', () => {
     subscription.unsubscribe()
   })
 
+  it('sends the idempotency key as a header and keeps it out of the body', async () => {
+    const received: { key: string | null; body: unknown }[] = []
+    server.use(
+      http.post(`${API_URL}/reservations`, async ({ request: req }) => {
+        received.push({
+          key: req.headers.get('Idempotency-Key'),
+          body: await req.json(),
+        })
+        return HttpResponse.json(buildReservation(), { status: 201 })
+      }),
+    )
+    const store = makeStore()
+
+    await store.dispatch(
+      api.endpoints.createReservation.initiate({
+        ...request,
+        idempotencyKey: 'key-1',
+      }),
+    )
+    await store.dispatch(api.endpoints.createReservation.initiate(request))
+
+    expect(received).toEqual([
+      { key: 'key-1', body: request },
+      { key: null, body: request },
+    ])
+  })
+
   it('refetches the event after a 409 so the shown availability is fresh', async () => {
     const state = serveEventWithAvailability(20)
     server.use(

@@ -7,6 +7,15 @@ import type {
   ReservationDto,
 } from './types.ts'
 
+/**
+ * `idempotencyKey` goes in the `Idempotency-Key` header, not the body: the
+ * same key with the same body makes the backend replay the reservation it
+ * already created instead of holding tickets twice.
+ */
+export interface CreateReservationArgs extends CreateReservationRequest {
+  idempotencyKey?: string
+}
+
 // Tags drive refetching: whatever changes availability invalidates the
 // affected events, so the UI never relies on a manual refetch call.
 export const api = createApi({
@@ -32,15 +41,20 @@ export const api = createApi({
       providesTags: (_reservation, _error, id) => [{ type: 'Reservation', id }],
     }),
     // Invalidates on error too: a 409 means our availability was stale.
-    createReservation: build.mutation<ReservationDto, CreateReservationRequest>(
-      {
-        query: (body) => ({ url: '/reservations', method: 'POST', body }),
-        invalidatesTags: (_reservation, _error, body) => [
-          { type: 'Event', id: body.eventId },
-          { type: 'Event', id: 'LIST' },
-        ],
-      },
-    ),
+    createReservation: build.mutation<ReservationDto, CreateReservationArgs>({
+      query: ({ idempotencyKey, ...body }) => ({
+        url: '/reservations',
+        method: 'POST',
+        body,
+        headers: idempotencyKey
+          ? { 'Idempotency-Key': idempotencyKey }
+          : undefined,
+      }),
+      invalidatesTags: (_reservation, _error, { eventId }) => [
+        { type: 'Event', id: eventId },
+        { type: 'Event', id: 'LIST' },
+      ],
+    }),
     // Confirming does not change availability: the hold already counted.
     confirmReservation: build.mutation<OrderDto, string>({
       query: (id) => ({ url: `/reservations/${id}/confirm`, method: 'POST' }),

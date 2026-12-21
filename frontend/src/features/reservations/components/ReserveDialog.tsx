@@ -12,11 +12,12 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useNavigate } from 'react-router'
 import { useCreateReservationMutation } from '../../../api/api.ts'
 import { type ApiErrorInfo, getApiError } from '../../../api/errors.ts'
+import { newIdempotencyKey } from '../../../api/idempotencyKey.ts'
 import type { TierDto } from '../../../api/types.ts'
 import { formatPrice } from '../../../lib/format.ts'
 import {
@@ -42,6 +43,9 @@ function isFormField(field: string): field is keyof ReservationFormValues {
 }
 
 function conflictMessage(error: ApiErrorInfo): string {
+  if (error.code === 'IDEMPOTENCY_KEY_REUSED') {
+    return 'This reservation was already sent with other details. Press Reserve to send it again.'
+  }
   if (error.details && 'available' in error.details) {
     const { available, requested } = error.details
     return `Not enough tickets: only ${available} left, you asked for ${requested}.`
@@ -55,6 +59,10 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
   const navigate = useNavigate()
   const [createReservation, { isLoading }] = useCreateReservationMutation()
   const [formError, setFormError] = useState<string | null>(null)
+  // The last request sent and its Idempotency-Key. Re-sending the same body
+  // reuses the key, so a retry after a lost response gets the hold that was
+  // already made instead of a second one; any change gets a new key.
+  const lastAttempt = useRef<{ body: string; key: string } | null>(null)
 
   const schema = useMemo(
     () => makeReservationSchema(tier.available),
@@ -82,15 +90,31 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
 
   const onSubmit = async (values: ReservationFormValues) => {
     setFormError(null)
+    const request = { eventId, tierId: tier.id, ...values }
+    const body = JSON.stringify(request)
+    const attempt =
+      lastAttempt.current?.body === body
+        ? lastAttempt.current
+        : { body, key: newIdempotencyKey() }
+    lastAttempt.current = attempt
     const result = await createReservation({
-      eventId,
-      tierId: tier.id,
-      ...values,
+      ...request,
+      idempotencyKey: attempt.key,
     })
 
     if (result.error === undefined) {
       navigate(`/reservations/${result.data.id}`)
       return
+    }
+    // A 4xx is a definitive answer and created nothing, so the next try is a
+    // new request. After a network error or a 5xx the hold may exist: keep
+    // the key, and a re-send returns it.
+    if (
+      'status' in result.error &&
+      typeof result.error.status === 'number' &&
+      result.error.status < 500
+    ) {
+      lastAttempt.current = null
     }
 
     const error = getApiError(result.error)
@@ -121,7 +145,8 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
       onClose={isLoading ? undefined : onClose}
       aria-labelledby="reserve-dialog-title"
     >
-      <form noValidate onSubmit={handleSubmit(onSubmit)}>
+      {/* Wrapped so the handler, which reads the key ref, is built on submit, not during render. */}
+      <form noValidate onSubmit={(event) => handleSubmit(onSubmit)(event)}>
         <DialogTitle id="reserve-dialog-title">Reserve {tier.name}</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
