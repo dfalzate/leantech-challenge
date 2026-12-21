@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { Link as RouterLink, useParams } from 'react-router'
 import { useGetEventQuery } from '../../api/api.ts'
 import { getApiError } from '../../api/errors.ts'
+import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
 import type { EventDto, TierDto } from '../../api/types.ts'
 import { formatEventDate, formatPrice } from '../../lib/format.ts'
 import { ReserveDialog } from '../reservations/ReserveDialog.tsx'
@@ -34,7 +35,9 @@ export function EventDetailPage() {
     )
   }
 
-  if (error) {
+  // A failed refetch (e.g. after reserving while the backend is down) keeps
+  // the event on screen, and with it an open reserve dialog and its values.
+  if (error && !event) {
     const apiError = getApiError(error)
     if (apiError.status === 404) {
       return (
@@ -65,7 +68,18 @@ export function EventDetailPage() {
 
   if (!event) return null
 
-  return <EventDetail event={event} />
+  return (
+    <Stack spacing={2}>
+      {error && (
+        <RefreshErrorAlert
+          subject="the event"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
+      <EventDetail event={event} />
+    </Stack>
+  )
 }
 
 function EventDetail({ event }: { event: EventDto }) {

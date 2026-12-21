@@ -98,5 +98,8 @@ describe('makeReservationSchema', () => {
       quantity: 'Only 1 ticket available',
     })
     expect(messages({ ...valid, quantity: 20 }, 20)).toEqual({})
+    expect(messages({ ...valid, quantity: 1 }, 0)).toEqual({
+      quantity: 'Sold out',
+    })
   })
 })

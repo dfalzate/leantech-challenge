@@ -2,8 +2,9 @@ import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { makeStore } from '#src/app/store.ts'
 import { EventsListPage } from '#src/features/events/EventsListPage.tsx'
-import { API_URL } from '../../msw/fixtures.ts'
+import { API_URL, events } from '../../msw/fixtures.ts'
 import { apiError } from '../../msw/handlers.ts'
 import { server } from '../../msw/server.ts'
 import { renderWithProviders } from '../../utils/render.tsx'
@@ -83,5 +84,47 @@ describe('EventsListPage', () => {
     expect(screen.getByTestId('current-location')).toHaveTextContent(
       '/events/evt-comedy',
     )
+  })
+
+  it('refetches the events every time the page is opened', async () => {
+    let available = 20
+    server.use(
+      http.get(`${API_URL}/events`, () =>
+        HttpResponse.json(
+          events.map((event) =>
+            event.id === 'evt-comedy'
+              ? {
+                  ...event,
+                  tiers: [{ ...event.tiers[0]!, available }],
+                }
+              : event,
+          ),
+        ),
+      ),
+    )
+    const store = makeStore()
+    const first = renderWithProviders(<EventsListPage />, { store })
+    expect(await screen.findByText('20 tickets available')).toBeInTheDocument()
+    first.unmount()
+
+    available = 5
+    renderWithProviders(<EventsListPage />, { store })
+
+    expect(await screen.findByText('5 tickets available')).toBeInTheDocument()
+  })
+
+  it('keeps the events on screen when refreshing them fails', async () => {
+    const store = makeStore()
+    const first = renderWithProviders(<EventsListPage />, { store })
+    expect(await screen.findByText('Comedy Night')).toBeInTheDocument()
+    first.unmount()
+
+    server.use(http.get(`${API_URL}/events`, () => HttpResponse.error()))
+    renderWithProviders(<EventsListPage />, { store })
+
+    expect(
+      await screen.findByText(/Couldn't refresh the events/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Comedy Night')).toBeInTheDocument()
   })
 })

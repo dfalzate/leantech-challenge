@@ -32,11 +32,12 @@ async function fillForm(
   user: ReturnType<typeof userEvent.setup>,
   { quantity = '2', name = 'Ana Pérez', email = 'ana@example.com' } = {},
 ) {
-  const quantityField = screen.getByLabelText('Quantity')
+  const quantityField = screen.getByRole('spinbutton', { name: 'Quantity' })
   await user.clear(quantityField)
   if (quantity) await user.type(quantityField, quantity)
-  if (name) await user.type(screen.getByLabelText('Name'), name)
-  if (email) await user.type(screen.getByLabelText('Email'), email)
+  if (name) await user.type(screen.getByRole('textbox', { name: 'Name' }), name)
+  if (email)
+    await user.type(screen.getByRole('textbox', { name: 'Email' }), email)
 }
 
 const submit = (user: ReturnType<typeof userEvent.setup>) =>
@@ -51,17 +52,33 @@ describe('ReserveDialog', () => {
     expect(dialog).toHaveTextContent('Total: $180.00')
   })
 
+  it('marks every field as required', () => {
+    renderDialog()
+
+    expect(screen.getByRole('spinbutton', { name: 'Quantity' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Name' })).toBeRequired()
+    expect(screen.getByRole('textbox', { name: 'Email' })).toBeRequired()
+  })
+
+  it('shows a sold-out tier and disables Reserve', () => {
+    const { dialog } = renderDialog({ ...frontRow, available: 0 })
+
+    expect(dialog).toHaveTextContent('$60.00 per ticket · Sold out')
+    expect(dialog).toHaveTextContent('This tier just sold out.')
+    expect(screen.getByRole('button', { name: 'Reserve' })).toBeDisabled()
+  })
+
   it('validates required fields and the email format before sending', async () => {
     const { user } = renderDialog()
 
-    await user.clear(screen.getByLabelText('Quantity'))
+    await user.clear(screen.getByRole('spinbutton', { name: 'Quantity' }))
     await submit(user)
 
     expect(await screen.findByText('Enter a quantity')).toBeInTheDocument()
     expect(screen.getByText('Name is required')).toBeInTheDocument()
     expect(screen.getByText('Email is required')).toBeInTheDocument()
 
-    await user.type(screen.getByLabelText('Email'), 'ana@')
+    await user.type(screen.getByRole('textbox', { name: 'Email' }), 'ana@')
     await submit(user)
 
     expect(await screen.findByText('Enter a valid email')).toBeInTheDocument()
@@ -141,7 +158,7 @@ describe('ReserveDialog', () => {
     expect(
       await screen.findByText('Email domain is not accepted'),
     ).toBeInTheDocument()
-    expect(screen.getByLabelText('Email')).toHaveAttribute(
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveAttribute(
       'aria-invalid',
       'true',
     )

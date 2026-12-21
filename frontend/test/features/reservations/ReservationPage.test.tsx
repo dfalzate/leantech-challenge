@@ -4,7 +4,12 @@ import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ReservationDto } from '#src/api/types.ts'
 import { ReservationPage } from '#src/features/reservations/ReservationPage.tsx'
-import { API_URL, buildOrder, buildReservation } from '../../msw/fixtures.ts'
+import {
+  API_URL,
+  buildOrder,
+  buildReservation,
+  CANCELLED_MESSAGE,
+} from '../../msw/fixtures.ts'
 import { apiError } from '../../msw/handlers.ts'
 import { server } from '../../msw/server.ts'
 import { renderWithProviders } from '../../utils/render.tsx'
@@ -227,7 +232,7 @@ describe('ReservationPage', () => {
       http.delete(RESERVATION_URL, () => {
         cancelCalls += 1
         state.reservation = buildReservation({ status: 'CANCELLED' })
-        return HttpResponse.json({ message: 'Reservation cancelled' })
+        return HttpResponse.json({ message: CANCELLED_MESSAGE })
       }),
     )
     const user = userEvent.setup()
@@ -258,7 +263,7 @@ describe('ReservationPage', () => {
     server.use(
       http.delete(RESERVATION_URL, () => {
         cancelCalls += 1
-        return HttpResponse.json({ message: 'Reservation cancelled' })
+        return HttpResponse.json({ message: CANCELLED_MESSAGE })
       }),
     )
     const user = userEvent.setup()
@@ -273,6 +278,54 @@ describe('ReservationPage', () => {
     expect(screen.getByText('Held')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Confirm Order' })).toBeEnabled()
     expect(cancelCalls).toBe(0)
+  })
+
+  it('shows only the order when confirm fails after the sale was saved', async () => {
+    // DECISIONS #4: PostgreSQL saved the sale, then MongoDB failed and the
+    // API answered 500. The refetch finds the reservation confirmed.
+    const state = serveReservation(buildReservation())
+    server.use(
+      http.post(`${RESERVATION_URL}/confirm`, () => {
+        state.reservation = confirmedReservation
+        return apiError(500, 'INTERNAL_ERROR', 'Internal server error')
+      }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm Order' }),
+    )
+
+    expect(await screen.findByText(/Order confirmed/)).toHaveTextContent(
+      'Order ID: ord-1',
+    )
+    expect(screen.queryByText('Internal server error')).not.toBeInTheDocument()
+  })
+
+  it("shows only the latest action's error", async () => {
+    serveReservation(buildReservation())
+    server.use(
+      http.post(`${RESERVATION_URL}/confirm`, () =>
+        apiError(500, 'INTERNAL_ERROR', 'Internal server error'),
+      ),
+      http.delete(RESERVATION_URL, () => HttpResponse.error()),
+    )
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Confirm Order' }),
+    )
+    expect(await screen.findByText('Internal server error')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel reservation' }))
+
+    expect(
+      await screen.findByText(/could not reach the server/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Internal server error')).not.toBeInTheDocument()
   })
 
   it('shows a network error on confirm and keeps the actions available', async () => {
@@ -335,5 +388,26 @@ describe('ReservationPage', () => {
       screen.getByRole('progressbar', { name: 'Loading reservation' }),
     ).toBeInTheDocument()
     await screen.findByRole('button', { name: 'Confirm Order' })
+  })
+
+  it('keeps the hold and its actions when confirm and the refresh both fail', async () => {
+    serveReservation(buildReservation())
+    const user = userEvent.setup()
+    renderPage()
+    const confirmButton = await screen.findByRole('button', {
+      name: 'Confirm Order',
+    })
+
+    server.use(
+      http.post(`${RESERVATION_URL}/confirm`, () => HttpResponse.error()),
+      http.get(RESERVATION_URL, () => HttpResponse.error()),
+    )
+    await user.click(confirmButton)
+
+    expect(
+      await screen.findByText(/Couldn't refresh the reservation/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm Order' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled()
   })
 })

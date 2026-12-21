@@ -18,6 +18,7 @@ import {
   useGetReservationQuery,
 } from '../../api/api.ts'
 import { getApiError } from '../../api/errors.ts'
+import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
 import type {
   ApiErrorCode,
   ReservationDto,
@@ -64,7 +65,9 @@ export function ReservationPage() {
     )
   }
 
-  if (error) {
+  // A failed refetch keeps the last data on screen (with a warning) so the
+  // actions stay available; only a first load that failed replaces the page.
+  if (error && !reservation) {
     const apiError = getApiError(error)
     if (apiError.status === 404) {
       return (
@@ -95,7 +98,18 @@ export function ReservationPage() {
 
   if (!reservation) return null
 
-  return <ReservationDetail reservation={reservation} onHoldTimeout={refetch} />
+  return (
+    <Stack spacing={2}>
+      {error && (
+        <RefreshErrorAlert
+          subject="the reservation"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
+      <ReservationDetail reservation={reservation} onHoldTimeout={refetch} />
+    </Stack>
+  )
 }
 
 interface ReservationDetailProps {
@@ -131,9 +145,14 @@ function ReservationDetail({
       : reservation.status
 
   const busy = confirmState.isLoading || cancelState.isLoading
+  // Each action clears the other's result, so only the latest error is left.
   const mutationError = confirmState.error ?? cancelState.error
   const actionError = mutationError ? getApiError(mutationError) : null
+  // Errors are only actionable while the hold is open. A confirm that failed
+  // after the sale was saved (500, lost response) refetches a confirmed
+  // reservation: the order is the answer, not the error.
   const showActionError =
+    status === 'HELD' &&
     actionError !== null &&
     !(actionError.code && STATE_CHANGE_CODES.has(actionError.code))
 
@@ -186,7 +205,10 @@ function ReservationDetail({
             <Button
               variant="contained"
               disabled={busy}
-              onClick={() => confirm(reservation.id)}
+              onClick={() => {
+                cancelState.reset()
+                confirm(reservation.id)
+              }}
             >
               {confirmState.isLoading ? 'Confirming…' : 'Confirm Order'}
             </Button>
@@ -206,6 +228,7 @@ function ReservationDetail({
             onKeep={() => setAskingToCancel(false)}
             onCancel={() => {
               setAskingToCancel(false)
+              confirmState.reset()
               cancel(reservation.id)
             }}
           />

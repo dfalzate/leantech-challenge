@@ -72,6 +72,8 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
     defaultValues: { quantity: 1, customerName: '', customerEmail: '' },
   })
 
+  // A 409 can leave the tier empty while the dialog is open.
+  const soldOut = tier.available === 0
   const quantity = useWatch({ control, name: 'quantity' })
   const total =
     Number.isInteger(quantity) && quantity > 0
@@ -124,12 +126,19 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Typography color="text.secondary">
-              {formatPrice(tier.priceCents)} per ticket · {tier.available}{' '}
-              available
+              {formatPrice(tier.priceCents)} per ticket ·{' '}
+              {soldOut ? 'Sold out' : `${tier.available} available`}
             </Typography>
             {formError && <Alert severity="error">{formError}</Alert>}
+            {soldOut && (
+              <Alert severity="info">
+                This tier just sold out. Choose another tier or try again later:
+                tickets come back when holds expire.
+              </Alert>
+            )}
             <TextField
               label="Quantity"
+              required
               type="number"
               {...register('quantity', { valueAsNumber: true })}
               error={Boolean(errors.quantity)}
@@ -138,6 +147,7 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
             />
             <TextField
               label="Name"
+              required
               autoComplete="name"
               {...register('customerName')}
               error={Boolean(errors.customerName)}
@@ -145,6 +155,7 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
             />
             <TextField
               label="Email"
+              required
               type="email"
               autoComplete="email"
               {...register('customerEmail')}
@@ -158,7 +169,11 @@ export function ReserveDialog({ eventId, tier, onClose }: ReserveDialogProps) {
           <Button onClick={onClose} disabled={isLoading}>
             Cancel
           </Button>
-          <Button type="submit" variant="contained" disabled={isLoading}>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={isLoading || soldOut}
+          >
             {isLoading ? 'Reserving…' : 'Reserve'}
           </Button>
         </DialogActions>

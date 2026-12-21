@@ -10,10 +10,18 @@ import {
 import type { ReactNode } from 'react'
 import { useGetEventsQuery } from '../../api/api.ts'
 import { getApiError } from '../../api/errors.ts'
+import { RefreshErrorAlert } from '../../app/RefreshErrorAlert.tsx'
 import { EventCard } from './EventCard.tsx'
 
 export function EventsListPage() {
-  const { data: events, error, isLoading, refetch } = useGetEventsQuery()
+  // Refetch on every visit: coming back from an event page must not show
+  // availability from a cache entry that predates other customers' holds.
+  const {
+    data: events,
+    error,
+    isLoading,
+    refetch,
+  } = useGetEventsQuery(undefined, { refetchOnMountOrArgChange: true })
 
   let content: ReactNode
   if (isLoading) {
@@ -22,7 +30,7 @@ export function EventsListPage() {
         <CircularProgress aria-label="Loading events" />
       </Box>
     )
-  } else if (error) {
+  } else if (error && !events) {
     content = (
       <Alert
         severity="error"
@@ -58,6 +66,13 @@ export function EventsListPage() {
       <Typography variant="h4" component="h1">
         Events
       </Typography>
+      {error && events && (
+        <RefreshErrorAlert
+          subject="the events"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      )}
       {content}
     </Stack>
   )

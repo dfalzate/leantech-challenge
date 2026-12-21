@@ -155,10 +155,21 @@ describe('EventDetailPage', () => {
       await screen.findByRole('button', { name: 'Reserve Front Row' }),
     )
     const dialog = screen.getByRole('dialog')
-    await user.clear(within(dialog).getByLabelText('Quantity'))
-    await user.type(within(dialog).getByLabelText('Quantity'), '2')
-    await user.type(within(dialog).getByLabelText('Name'), 'Ana Pérez')
-    await user.type(within(dialog).getByLabelText('Email'), 'ana@example.com')
+    await user.clear(
+      within(dialog).getByRole('spinbutton', { name: 'Quantity' }),
+    )
+    await user.type(
+      within(dialog).getByRole('spinbutton', { name: 'Quantity' }),
+      '2',
+    )
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Name' }),
+      'Ana Pérez',
+    )
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Email' }),
+      'ana@example.com',
+    )
     await user.click(within(dialog).getByRole('button', { name: 'Reserve' }))
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -189,5 +200,44 @@ describe('EventDetailPage', () => {
     renderPage('evt-comedy', store)
 
     expect(await screen.findByText('5 available')).toBeInTheDocument()
+  })
+
+  it('keeps the reserve dialog and its values when reserving and refreshing both fail', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(
+      await screen.findByRole('button', { name: 'Reserve Front Row' }),
+    )
+    const dialog = screen.getByRole('dialog')
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Name' }),
+      'Ana Pérez',
+    )
+    await user.type(
+      within(dialog).getByRole('textbox', { name: 'Email' }),
+      'ana@example.com',
+    )
+
+    // The backend goes down: the POST fails, and so does the refetch it triggers.
+    server.use(
+      http.post(`${API_URL}/reservations`, () => HttpResponse.error()),
+      http.get(`${API_URL}/events/evt-comedy`, () => HttpResponse.error()),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Reserve' }))
+
+    expect(
+      await screen.findByText(/Couldn't refresh the event/),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('dialog')).getByText(
+        /could not reach the server/i,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue(
+      'Ana Pérez',
+    )
+    expect(screen.getByRole('textbox', { name: 'Email' })).toHaveValue(
+      'ana@example.com',
+    )
   })
 })

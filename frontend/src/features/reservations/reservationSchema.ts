@@ -16,9 +16,11 @@ export function makeReservationSchema(available: number) {
       .positive('Quantity must be at least 1')
       .max(
         available,
-        available === 1
-          ? 'Only 1 ticket available'
-          : `Only ${available} tickets available`,
+        available === 0
+          ? 'Sold out'
+          : available === 1
+            ? 'Only 1 ticket available'
+            : `Only ${available} tickets available`,
       ),
     // Lengths and the control-character rule mirror the backend DTO
     // (backend/src/modules/reservations/dtos/create-reservation.dto.ts).
